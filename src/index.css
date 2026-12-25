@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+/* Design tokens from Connect_CRM_Mobile_UI_Design_Specification.md §3 (light theme).
+   The neutral (stone) and brand scales are remapped so every screen picks them up. */
+@theme {
+  --color-brand-50: #eef6f4;
+  --color-brand-100: #dcece8; /* brand-soft */
+  --color-brand-200: #bcdad4;
+  --color-brand-500: #4a948d;
+  --color-brand-600: #337c76; /* brand-primary */
+  --color-brand-700: #286660;
+  --color-brand-800: #174e4a; /* brand-dark */
+  --color-brand-900: #113b38;
+
+  --color-stone-50: #f5f7f7; /* canvas */
+  --color-stone-100: #ebf0ef;
+  --color-stone-200: #dee7e5; /* border */
+  --color-stone-300: #c5d1cf;
+  --color-stone-400: #687977;
+  --color-stone-500: #556463; /* text-secondary */
+  --color-stone-600: #46524f;
+  --color-stone-700: #34433f;
+  --color-stone-800: #234541;
+  --color-stone-900: #173f3b; /* text-primary */
+
+  --color-success: #237a57;
+  --color-warning: #a65a14;
+  --color-danger: #b42332;
+  --color-info: #386b9d;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --radius-card: 1rem;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-stone-50 text-stone-900 antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-600;
+  }
+  dialog::backdrop {
+    background: rgb(23 63 59 / 0.45);
+  }
+}
+
+/* Horizontal scrollers (tabs, chips, action rows) scroll by touch without a visible bar. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
