@@ -16,7 +16,7 @@ const stages: Stage[] = [
 function connection(id: string, firstContact: string, stageId: string, source: string, archived = false): Connection {
   return {
     ...stamp, id, display_name: id, city: null, source, first_contact_on: firstContact, stage_id: stageId,
-    goals: null, notes: null, archived_at: archived ? '2026-03-01T00:00:00Z' : null,
+    goals: null, notes: null, archived_at: archived ? '2026-03-01T00:00:00Z' : null, photo_path: null,
   }
 }
 

@@ -99,6 +99,7 @@ export function createDemoDataset(now: Date = new Date()): Dataset {
       goals: null,
       notes: null,
       archived_at: person.archived ? ts(dayOffset(today, -20)) : null,
+      photo_path: null,
       created_at: ts(firstContact),
       updated_at: ts(firstContact),
     }

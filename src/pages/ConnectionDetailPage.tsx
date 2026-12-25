@@ -132,7 +132,7 @@ function Timeline({ items, timeZone }: { items: TimelineItem[]; timeZone: string
 
 export function ConnectionDetailPage() {
   const { id } = useParams()
-  const { data, lookups, mutate } = useDataset()
+  const { data, lookups, photoUrls, mutate } = useDataset()
   const quickAdd = useQuickAdd()
   const [params, setParams] = useSearchParams()
   const [deleting, setDeleting] = useState(false)
@@ -277,7 +277,7 @@ export function ConnectionDetailPage() {
       />
 
       <Card className="mb-3 flex flex-col items-center gap-2 py-5 text-center md:flex-row md:items-center md:gap-4 md:py-4 md:text-left">
-        <Avatar name={connection.display_name} size="lg" />
+        <Avatar name={connection.display_name} src={connection.photo_path ? photoUrls[connection.photo_path] : null} size="xl" />
         <div className="min-w-0">
           <h2 className="break-words text-2xl font-semibold tracking-tight">{connection.display_name}</h2>
           <div className="mt-1 flex flex-wrap items-center justify-center gap-2 md:justify-start">

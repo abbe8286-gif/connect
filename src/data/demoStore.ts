@@ -18,7 +18,7 @@ export function normalizeDataset(data: Partial<Dataset> & Pick<Dataset, 'profile
     },
     stages: (data.stages ?? []).map((s) => ({ ...s, hidden: s.hidden ?? false })),
     categories: data.categories ?? [],
-    connections: data.connections ?? [],
+    connections: (data.connections ?? []).map((c) => ({ ...c, photo_path: c.photo_path ?? null })),
     stageEvents: data.stageEvents ?? [],
     dates: data.dates ?? [],
     expenses: data.expenses ?? [],
@@ -100,6 +100,13 @@ function validate(data: Dataset, table: MutableTable, row: Row, id: string | nul
   }
 }
 
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return `data:${blob.type || 'image/jpeg'};base64,${btoa(binary)}`
+}
+
 function withDerived(table: MutableTable, row: Row): Row {
   if (table !== 'expenses') return row
   return { ...row, base_amount: baseAmount(Number(row['amount']), Number(row['exchange_rate'])) }
@@ -120,9 +127,33 @@ export function createDemoStore(): DataStore {
     })
   }
 
+  function setPhoto(connectionId: string, photo: string | null) {
+    const data = read()
+    const connection = data.connections.find((c) => c.id === connectionId)
+    if (!connection) throw new Error('Connection not found')
+    connection.photo_path = photo
+    try {
+      write(data)
+    } catch {
+      throw new Error('Demo storage in this browser is full. Remove some photos or reset the demo data.')
+    }
+  }
+
   return {
     mode: 'demo',
     mfa: null,
+    // Demo photos are stored inline as data URLs, so the "path" is already displayable.
+    photos: {
+      async set(connectionId, image) {
+        setPhoto(connectionId, await blobToDataUrl(image))
+      },
+      async clear(connectionId) {
+        setPhoto(connectionId, null)
+      },
+      async urls(paths) {
+        return Object.fromEntries(paths.filter((p) => p.startsWith('data:image/')).map((p) => [p, p]))
+      },
+    },
     async getUser() {
       return user
     },
@@ -141,10 +172,13 @@ export function createDemoStore(): DataStore {
       const record = row as unknown as Row
       validate(data, table, record, null)
       const now = new Date().toISOString()
-      const created = withDerived(table, { ...record, id: crypto.randomUUID(), owner_id: DEMO_OWNER_ID, created_at: now, updated_at: now })
+      const id = crypto.randomUUID()
+      const extra = table === 'connections' ? { photo_path: null } : {}
+      const created = withDerived(table, { ...record, ...extra, id, owner_id: DEMO_OWNER_ID, created_at: now, updated_at: now })
       rowsOf(data, table).push(created)
-      if (table === 'connections') logStage(data, String(created['id']), null, String(created['stage_id']), null)
+      if (table === 'connections') logStage(data, id, null, String(created['stage_id']), null)
       write(data)
+      return id
     },
 
     async update<T extends MutableTable>(table: T, id: string, patch: Partial<Inserts[T]>) {

@@ -1,7 +1,8 @@
-import { Trash2 } from 'lucide-react'
-import { useMemo, useState, type FormEvent } from 'react'
+import { Camera, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useDataset } from '../data/DataProvider'
 import { emptyToNull, errorMessage } from '../lib/format'
+import { preparePhoto } from '../lib/image'
 import { baseAmount, CURRENCIES, formatMoney, parseAmount, parseRate, sumMinor, toMinor } from '../lib/money'
 import { firstOfMonth, formatDateTime, fromLocalInputValue, todayIn, toLocalInputValue } from '../lib/period'
 import {
@@ -18,7 +19,7 @@ import {
   type Task,
   type TaskPriority,
 } from '../lib/types'
-import { Button, ErrorMessage, Field, FormActions, Input, Select, Textarea } from './ui'
+import { Avatar, Button, ErrorMessage, Field, FormActions, Input, Select, Textarea } from './ui'
 
 function useSubmit(onDone: () => void) {
   const [error, setError] = useState<string | null>(null)
@@ -73,8 +74,74 @@ function useSelectableConnections(includeId?: string | null) {
   )
 }
 
+type PhotoChange = { kind: 'keep' } | { kind: 'set'; blob: Blob; preview: string } | { kind: 'clear' }
+
+function PhotoPicker({
+  name,
+  currentUrl,
+  change,
+  onChange,
+  onError,
+}: {
+  name: string
+  currentUrl: string | null
+  change: PhotoChange
+  onChange: (change: PhotoChange) => void
+  onError: (message: string) => void
+}) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [preparing, setPreparing] = useState(false)
+  const shown = change.kind === 'set' ? change.preview : change.kind === 'clear' ? null : currentUrl
+
+  useEffect(() => {
+    if (change.kind !== 'set') return
+    return () => URL.revokeObjectURL(change.preview)
+  }, [change])
+
+  async function pick(file: File) {
+    setPreparing(true)
+    try {
+      const blob = await preparePhoto(file)
+      onChange({ kind: 'set', blob, preview: URL.createObjectURL(blob) })
+    } catch (e) {
+      onError(errorMessage(e))
+    } finally {
+      setPreparing(false)
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-4">
+      <Avatar name={name || '?'} src={shown} size="lg" />
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={preparing} onClick={() => inputRef.current?.click()}>
+          <Camera className="h-4 w-4" /> {preparing ? 'Preparing…' : shown ? 'Change photo' : 'Add photo'}
+        </Button>
+        {shown && (
+          <Button variant="ghost" className="text-danger" onClick={() => onChange({ kind: 'clear' })}>
+            Remove
+          </Button>
+        )}
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label="Choose a photo"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (file) void pick(file)
+        }}
+      />
+    </div>
+  )
+}
+
 export function ConnectionForm({ connection, onDone }: { connection?: Connection; onDone: () => void }) {
-  const { data, mutate } = useDataset()
+  const { data, mutate, reload, photoUrls } = useDataset()
   const stages = useSortedStages(connection?.stage_id)
   const today = todayIn(data.profile.timezone)
   const [name, setName] = useState(connection?.display_name ?? '')
@@ -84,7 +151,11 @@ export function ConnectionForm({ connection, onDone }: { connection?: Connection
   const [stageId, setStageId] = useState(connection?.stage_id ?? stages[0]?.id ?? '')
   const [goals, setGoals] = useState(connection?.goals ?? '')
   const [notes, setNotes] = useState(connection?.notes ?? '')
+  const [photo, setPhoto] = useState<PhotoChange>({ kind: 'keep' })
+  // Set once a new connection is saved, so a retry after a failed photo upload updates it instead of adding a duplicate.
+  const created = useRef<{ id: string; stageId: string } | null>(null)
   const { error, setError, saving, run } = useSubmit(onDone)
+  const currentPhotoUrl = connection?.photo_path ? (photoUrls[connection.photo_path] ?? null) : null
 
   const sources = connection?.source && !data.profile.sources.includes(connection.source)
     ? [...data.profile.sources, connection.source]
@@ -102,20 +173,34 @@ export function ConnectionForm({ connection, onDone }: { connection?: Connection
       goals: emptyToNull(goals),
       notes: emptyToNull(notes),
     }
-    void run(() =>
-      mutate(async (store) => {
-        if (!connection) {
-          await store.insert('connections', { ...fields, stage_id: stageId, archived_at: null })
-          return
-        }
-        await store.update('connections', connection.id, fields)
-        if (stageId !== connection.stage_id) await store.changeStage(connection.id, stageId, null)
-      }),
-    )
+    void run(async () => {
+      try {
+        await mutate(async (store) => {
+          const saved = connection ? { id: connection.id, stageId: connection.stage_id } : created.current
+          let id: string
+          if (saved) {
+            id = saved.id
+            await store.update('connections', id, fields)
+            if (stageId !== saved.stageId) await store.changeStage(id, stageId, null)
+            if (created.current) created.current.stageId = stageId
+          } else {
+            id = await store.insert('connections', { ...fields, stage_id: stageId, archived_at: null })
+            created.current = { id, stageId }
+          }
+          if (photo.kind === 'set') await store.photos.set(id, photo.blob)
+          else if (photo.kind === 'clear') await store.photos.clear(id)
+        })
+      } catch (e) {
+        // The connection itself may already be saved; show it even though the form stays open.
+        if (created.current) void reload()
+        throw e
+      }
+    })
   }
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
+      <PhotoPicker name={name} currentUrl={currentPhotoUrl} change={photo} onChange={setPhoto} onError={setError} />
       <Field label="Name or nickname" hint="A nickname is enough. Avoid surnames and exact addresses.">
         {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus required />}
       </Field>

@@ -171,7 +171,9 @@ export function StageSettings() {
           e.preventDefault()
           if (!newName.trim()) return
           const position = Math.max(0, ...stages.map((s) => s.position)) + 1
-          void run((store) => store.insert('stages', { name: newName.trim(), kind: 'active', color: '#64748b', position, hidden: false })).then(() => setNewName(''))
+          void run(async (store) => {
+            await store.insert('stages', { name: newName.trim(), kind: 'active', color: '#64748b', position, hidden: false })
+          }).then(() => setNewName(''))
         }}
       >
         <Input aria-label="New stage name" placeholder="New stage name" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={60} className="h-9" />

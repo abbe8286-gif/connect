@@ -57,6 +57,18 @@ await db.exec(`
   create table auth.mfa_factors (id uuid primary key default gen_random_uuid(), user_id uuid not null, status text not null);
   grant usage on schema public, auth to authenticated, anon;
   grant execute on function auth.uid(), auth.jwt() to authenticated, anon;
+
+  -- Minimal stand-in for Supabase Storage (buckets, objects with RLS, foldername()).
+  create schema storage;
+  create table storage.buckets (id text primary key, name text not null, public boolean not null default false,
+    file_size_limit bigint, allowed_mime_types text[]);
+  create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets (id),
+    name text not null, owner uuid default auth.uid());
+  alter table storage.objects enable row level security;
+  create function storage.foldername(name text) returns text[] language sql immutable as
+    $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+  grant usage on schema storage to authenticated, anon;
+  grant select, insert, update, delete on storage.objects to authenticated;
 `)
 await db.exec(migration)
 await db.exec(`
@@ -238,6 +250,34 @@ await as(A, async () => {
 await as(B, async () => {
   check('accounts without MFA keep working at aal1', (await one('select count(*)::int n from connections')).n === backup.summary.c)
 }, 'aal1')
+await db.exec(`delete from auth.mfa_factors`)
+
+// --- Connection photos (private bucket, per-owner folders) ---
+const bucket = await one(`select public, allowed_mime_types, file_size_limit from storage.buckets where id = 'connection-photos'`)
+check('photo bucket is private and accepts only small JPEGs', bucket?.public === false && bucket.allowed_mime_types.join() === 'image/jpeg' && Number(bucket.file_size_limit) <= 1048576, JSON.stringify(bucket))
+await as(A, async () => {
+  const c = (await one(`select id from connections limit 1`)).id
+  await db.exec(`insert into storage.objects (bucket_id, name) values ('connection-photos', '${A}/${c}/a.jpg')`)
+  check('owner can upload into their own photo folder', (await one(`select count(*)::int n from storage.objects`)).n === 1)
+  await expectError("owner cannot upload into another account's folder",
+    `insert into storage.objects (bucket_id, name) values ('connection-photos', '${B}/${c}/x.jpg')`, /row-level security/)
+  await db.exec(`update connections set photo_path = '${A}/${c}/a.jpg' where id = '${c}'`)
+  check('connection can reference a photo in its own folder', (await one(`select photo_path from connections where id = '${c}'`)).photo_path === `${A}/${c}/a.jpg`)
+  await expectError("connection cannot reference another account's photo path",
+    `update connections set photo_path = '${B}/${c}/x.jpg' where id = '${c}'`, /connections_photo_path_own_folder/)
+})
+await as(B, async () => {
+  check("another account cannot see the owner's photos", (await one(`select count(*)::int n from storage.objects`)).n === 0)
+  const deleted = await rows(`delete from storage.objects returning id`)
+  check("another account cannot delete the owner's photos", deleted.length === 0)
+})
+await db.exec(`insert into auth.mfa_factors (user_id, status) values ('${A}', 'verified')`)
+await as(A, async () => {
+  check('with MFA enrolled, an aal1 session cannot read photos', (await one(`select count(*)::int n from storage.objects`)).n === 0)
+}, 'aal1')
+await as(A, async () => {
+  check('with MFA enrolled, an aal2 session reads photos', (await one(`select count(*)::int n from storage.objects`)).n === 1)
+}, 'aal2')
 await db.exec(`delete from auth.mfa_factors`)
 
 await db.exec(`set role anon; select set_config('request.jwt.claim.sub', '', false);`)

@@ -79,6 +79,28 @@ describe('demo store workflows', () => {
     expect(kept).toMatchObject({ connection_id: null, date_id: null })
   })
 
+  it('adds, replaces and removes a connection photo, and keeps photos out of plain updates', async () => {
+    const store = createDemoStore()
+    const stageId = (await store.loadAll()).stages[0]!.id
+    const id = await store.insert('connections', {
+      display_name: 'Photo', city: null, source: null, first_contact_on: '2026-12-20', stage_id: stageId, goals: null, notes: null, archived_at: null,
+    })
+    const photoOf = async () => (await store.loadAll()).connections.find((c) => c.id === id)!.photo_path
+    expect(await photoOf()).toBeNull()
+
+    await store.photos.set(id, new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' }))
+    const first = await photoOf()
+    expect(first).toBe('data:image/jpeg;base64,/9j/')
+    expect(await store.photos.urls([first!, 'owner/other/file.jpg'])).toEqual({ [first!]: first })
+
+    await store.update('connections', id, { notes: 'Edited' })
+    expect(await photoOf()).toBe(first)
+
+    await store.photos.clear(id)
+    expect(await photoOf()).toBeNull()
+    await expect(store.photos.set('missing', new Blob([]))).rejects.toThrow(/not found/)
+  })
+
   it('refuses to delete stages and categories that are in use', async () => {
     const store = createDemoStore()
     const data = await store.loadAll()

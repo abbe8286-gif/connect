@@ -49,6 +49,8 @@ export interface Connection extends Owned {
   goals: string | null
   notes: string | null
   archived_at: string | null
+  /** Storage path of the profile photo (a data URL in demo mode); set only through DataStore.photos. */
+  photo_path: string | null
 }
 
 export interface StageEvent {
@@ -141,7 +143,7 @@ export interface Dataset {
 type ServerFields = 'id' | 'owner_id' | 'created_at' | 'updated_at'
 
 export interface Inserts {
-  connections: Omit<Connection, ServerFields>
+  connections: Omit<Connection, ServerFields | 'photo_path'>
   dates: Omit<DateRecord, ServerFields>
   expenses: Omit<Expense, ServerFields | 'base_amount'>
   budgets: Omit<Budget, ServerFields>

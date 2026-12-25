@@ -6,6 +6,7 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -144,21 +145,32 @@ export function Badge({ color, children }: { color?: string; children: ReactNode
   )
 }
 
-/** Initials in a neutral tile; photos are never required. */
-export function Avatar({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
+/** Photo when one is available, otherwise initials in a neutral tile; photos are never required. */
+export function Avatar({ name, src, size = 'md' }: { name: string; src?: string | null; size?: 'md' | 'lg' | 'xl' }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const initials = name
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0]!.toUpperCase())
     .join('')
+  const sizeClass = size === 'xl' ? 'h-24 w-24 text-3xl' : size === 'lg' ? 'h-16 w-16 text-2xl' : 'h-10 w-10 text-base'
+  if (src && src !== failedSrc) {
+    return (
+      <img
+        src={src}
+        alt=""
+        aria-hidden
+        decoding="async"
+        onError={() => setFailedSrc(src)}
+        className={cn('shrink-0 rounded-full bg-brand-100 object-cover', sizeClass)}
+      />
+    )
+  }
   return (
     <span
       aria-hidden
-      className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-full bg-brand-100 font-semibold text-brand-800',
-        size === 'lg' ? 'h-16 w-16 text-2xl' : 'h-10 w-10 text-base',
-      )}
+      className={cn('inline-flex shrink-0 items-center justify-center rounded-full bg-brand-100 font-semibold text-brand-800', sizeClass)}
     >
       {initials || '?'}
     </span>

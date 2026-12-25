@@ -128,7 +128,7 @@ function KpiWidget({ filter }: { filter: RangeFilter }) {
 }
 
 function AgendaWidget({ filter }: { filter: RangeFilter }) {
-  const { data, lookups } = useDataset()
+  const { data, lookups, photoUrls } = useDataset()
   const { now } = filter.context
   const upcoming = data.dates
     .filter((d) => d.status === 'planned' && d.starts_at > now)
@@ -151,11 +151,12 @@ function AgendaWidget({ filter }: { filter: RangeFilter }) {
           ) : (
             <ul className="divide-y divide-stone-100">
               {upcoming.map((d) => {
-                const name = lookups.connectionById.get(d.connection_id)?.display_name ?? 'Unknown'
+                const connection = lookups.connectionById.get(d.connection_id)
+                const name = connection?.display_name ?? 'Unknown'
                 return (
                   <li key={d.id}>
                     <Link to={`/connections/${d.connection_id}`} className="flex min-h-14 items-center gap-3 py-2 text-sm">
-                      <Avatar name={name} />
+                      <Avatar name={name} src={connection?.photo_path ? photoUrls[connection.photo_path] : null} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">{name}</span>
                         <span className="block truncate text-xs text-stone-500">

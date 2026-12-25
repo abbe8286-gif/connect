@@ -1,8 +1,10 @@
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js'
 import type { AppUser, Dataset, Inserts, MutableTable, Profile, ProfilePatch } from '../lib/types'
-import type { DataStore, MfaApi } from './store'
+import type { DataStore, MfaApi, PhotoApi } from './store'
 
 const PAGE_SIZE = 1000
+const PHOTO_BUCKET = 'connection-photos'
+const SIGNED_URL_SECONDS = 3600
 
 /** Turns Postgres constraint errors into messages the owner can act on. */
 function friendlyError(error: { code?: string; message: string }): Error {
@@ -100,9 +102,56 @@ export function createSupabaseStore(url: string, anonKey: string): DataStore {
     },
   }
 
+  async function photoPathOf(connectionId: string): Promise<string | null> {
+    const { data, error } = await client.from('connections').select('photo_path').eq('id', connectionId).single()
+    if (error) throw friendlyError(error)
+    return (data as { photo_path: string | null }).photo_path
+  }
+
+  /** Best effort: a leftover file is invisible to the app and only reachable by its owner. */
+  async function deletePhotoFile(path: string) {
+    await client.storage.from(PHOTO_BUCKET).remove([path])
+  }
+
+  async function setPhotoPath(connectionId: string, path: string | null) {
+    const { error } = await client.from('connections').update({ photo_path: path }).eq('id', connectionId)
+    if (error) throw friendlyError(error)
+  }
+
+  const photos: PhotoApi = {
+    async set(connectionId, image) {
+      const [userId, previous] = await Promise.all([currentUserId(), photoPathOf(connectionId)])
+      const path = `${userId}/${connectionId}/${crypto.randomUUID()}.jpg`
+      const { error } = await client.storage
+        .from(PHOTO_BUCKET)
+        .upload(path, image, { contentType: 'image/jpeg', cacheControl: '3600', upsert: false })
+      if (error) throw new Error(`Could not upload the photo: ${friendlyError(error).message}`)
+      try {
+        await setPhotoPath(connectionId, path)
+      } catch (e) {
+        await deletePhotoFile(path)
+        throw e
+      }
+      if (previous) await deletePhotoFile(previous)
+    },
+    async clear(connectionId) {
+      const previous = await photoPathOf(connectionId)
+      if (!previous) return
+      await setPhotoPath(connectionId, null)
+      await deletePhotoFile(previous)
+    },
+    async urls(paths) {
+      if (paths.length === 0) return {}
+      const { data, error } = await client.storage.from(PHOTO_BUCKET).createSignedUrls(paths, SIGNED_URL_SECONDS)
+      if (error) throw friendlyError(error)
+      return Object.fromEntries(data.flatMap((item) => (item.path && item.signedUrl ? [[item.path, item.signedUrl]] : [])))
+    },
+  }
+
   return {
     mode: 'supabase',
     mfa,
+    photos,
 
     async getUser() {
       const { data } = await client.auth.getSession()
@@ -164,8 +213,9 @@ export function createSupabaseStore(url: string, anonKey: string): DataStore {
     },
 
     async insert<T extends MutableTable>(table: T, row: Inserts[T]) {
-      const { error } = await client.from(table).insert(row)
+      const { data, error } = await client.from(table).insert(row).select('id').single()
       if (error) throw friendlyError(error)
+      return (data as { id: string }).id
     },
 
     async update<T extends MutableTable>(table: T, id: string, patch: Partial<Inserts[T]>) {
@@ -174,8 +224,10 @@ export function createSupabaseStore(url: string, anonKey: string): DataStore {
     },
 
     async remove(table, id) {
+      const photo = table === 'connections' ? await photoPathOf(id) : null
       const { error } = await client.from(table).delete().eq('id', id)
       if (error) throw friendlyError(error)
+      if (photo) await deletePhotoFile(photo)
     },
 
     async changeStage(connectionId, stageId, reason) {

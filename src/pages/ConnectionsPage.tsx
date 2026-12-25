@@ -13,7 +13,7 @@ const INACTIVE_AFTER_DAYS = 30
 type View = 'current' | 'active' | 'closed' | 'archived'
 
 export function ConnectionsPage() {
-  const { data, lookups } = useDataset()
+  const { data, lookups, photoUrls } = useDataset()
   const quickAdd = useQuickAdd()
   const filter = useRangeFilter('all-time')
   const [params, setParams] = useSearchParams()
@@ -267,7 +267,7 @@ export function ConnectionsPage() {
                     to={`/connections/${c.id}`}
                     className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 active:bg-stone-50"
                   >
-                    <Avatar name={c.display_name} />
+                    <Avatar name={c.display_name} src={c.photo_path ? photoUrls[c.photo_path] : null} />
                     <span className="flex min-w-0 flex-1 flex-col gap-1">
                       <span className="truncate font-semibold">{c.display_name}</span>
                       <span className="truncate text-xs text-stone-500">{[c.source, detail].filter(Boolean).join(' · ')}</span>

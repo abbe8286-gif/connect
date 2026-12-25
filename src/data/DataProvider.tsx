@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AppUser, Connection, Dataset, DateRecord, ExpenseCategory, Stage } from '../lib/types'
 import { createDemoStore } from './demoStore'
 import type { DataStore } from './store'
@@ -17,6 +17,11 @@ function createStore(): DataStore | null {
 /** Null when a production build has no backend configured and demo mode was not enabled. */
 export const configuredStore = createStore()
 
+// Signed photo URLs last an hour; treat them as valid for 50 minutes and renew early.
+const PHOTO_URL_VALID_MS = 50 * 60 * 1000
+const PHOTO_URL_RENEW_MS = 20 * 60 * 1000
+const PHOTO_URL_CHECK_MS = 5 * 60 * 1000
+
 interface Lookups {
   stageById: Map<string, Stage>
   connectionById: Map<string, Connection>
@@ -30,6 +35,8 @@ interface DataContextValue {
   authReady: boolean
   data: Dataset | null
   lookups: Lookups
+  /** Displayable URL per connection photo path; missing while loading or if unavailable. */
+  photoUrls: Readonly<Record<string, string>>
   loadError: string | null
   reload: () => Promise<void>
   /** Runs a write, then reloads the dataset. Errors propagate to the caller for display. */
@@ -97,9 +104,42 @@ export function DataProvider({ store, children }: { store: DataStore; children: 
 
   const lookups = useMemo(() => buildLookups(data), [data])
 
+  // Reusing still-valid URLs keeps images cached by the browser across reloads after writes.
+  const photoCache = useRef(new Map<string, { url: string; expiresAt: number }>())
+  const [photoUrls, setPhotoUrls] = useState<Readonly<Record<string, string>>>({})
+  useEffect(() => {
+    const cache = photoCache.current
+    const connections = data?.connections ?? []
+    let active = true
+    const sync = () => {
+      const now = Date.now()
+      const due = connections.flatMap((c) => {
+        const hit = c.photo_path ? cache.get(c.photo_path) : undefined
+        return c.photo_path && (!hit || hit.expiresAt - now < PHOTO_URL_RENEW_MS) ? [c.photo_path] : []
+      })
+      if (due.length === 0) return
+      store.photos
+        .urls(due)
+        .then((urls) => {
+          const expiresAt = Date.now() + PHOTO_URL_VALID_MS
+          for (const [path, url] of Object.entries(urls)) cache.set(path, { url, expiresAt })
+          if (active) setPhotoUrls(Object.fromEntries([...cache].map(([path, entry]) => [path, entry.url])))
+        })
+        .catch(() => {
+          // Photos are optional; initials are shown until the next attempt.
+        })
+    }
+    sync()
+    const timer = window.setInterval(sync, PHOTO_URL_CHECK_MS)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [data, store])
+
   const value = useMemo<DataContextValue>(
-    () => ({ store, user, authReady, data, lookups, loadError, reload, mutate }),
-    [store, user, authReady, data, lookups, loadError, reload, mutate],
+    () => ({ store, user, authReady, data, lookups, photoUrls, loadError, reload, mutate }),
+    [store, user, authReady, data, lookups, photoUrls, loadError, reload, mutate],
   )
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>

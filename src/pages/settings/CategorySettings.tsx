@@ -94,7 +94,9 @@ export function CategorySettings() {
           e.preventDefault()
           if (!newLabel.trim()) return
           const position = Math.max(0, ...categories.map((c) => c.position)) + 1
-          void run((store) => store.insert('expense_categories', { label: newLabel.trim(), position, active: true })).then(() => setNewLabel(''))
+          void run(async (store) => {
+            await store.insert('expense_categories', { label: newLabel.trim(), position, active: true })
+          }).then(() => setNewLabel(''))
         }}
       >
         <Input aria-label="New category" placeholder="New category" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} maxLength={40} className="h-9" />
