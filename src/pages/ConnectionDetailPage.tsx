@@ -15,6 +15,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { STATUS_COLORS } from '../components/CalendarView'
 import { useQuickAdd, type QuickAddRequest } from '../components/QuickAdd'
 import { TaskRow } from '../components/TaskRow'
+import { ConnectionTagChips, TagEditor } from '../components/Tags'
 import { Avatar, Badge, Button, Card, CardTitle, EmptyState, ErrorMessage, FormActions, ListRow, Modal, PageHeader, StatCard } from '../components/ui'
 import { useDataset } from '../data/DataProvider'
 import { dateDay, lastActivityDay, taskBucket } from '../lib/analytics'
@@ -135,6 +136,7 @@ export function ConnectionDetailPage() {
   const { data, lookups, photoUrls, mutate } = useDataset()
   const quickAdd = useQuickAdd()
   const [params, setParams] = useSearchParams()
+  const [editingTags, setEditingTags] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -285,12 +287,17 @@ export function ConnectionDetailPage() {
             {connection.archived_at && <Badge>Archived</Badge>}
             {isActiveStage && inactiveDays >= INACTIVE_AFTER_DAYS && <Badge color="#a65a14">Inactive {inactiveDays} days</Badge>}
           </div>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2 md:justify-start">
+            <ConnectionTagChips data={data} id={connection.id} />
+            <Button size="sm" variant="ghost" onClick={() => setEditingTags(true)}>Edit tags</Button>
+          </div>
           <p className="mt-1 text-sm text-stone-500">
             {[connection.source, connection.city, `First contact ${formatDay(connection.first_contact_on)}`].filter(Boolean).join(' · ')}
           </p>
         </div>
       </Card>
       <ErrorMessage message={error} />
+      {editingTags && <TagEditor connectionIds={[connection.id]} onClose={() => setEditingTags(false)} />}
 
       <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Completed dates" value={completed.length} />

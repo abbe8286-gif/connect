@@ -224,6 +224,8 @@ export function createDemoDataset(now: Date = new Date()): Dataset {
       date_outcomes: [...DEFAULT_DATE_OUTCOMES],
       dashboard_widgets: null,
     },
+    tags: [],
+    connectionTags: [],
     stages,
     categories,
     connections,

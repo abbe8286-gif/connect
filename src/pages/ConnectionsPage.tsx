@@ -2,6 +2,8 @@ import { ChevronRight, Columns3, Plus, Search, SlidersHorizontal, X } from 'luci
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQuickAdd } from '../components/QuickAdd'
+import { ConnectionTagChips, TagEditor, TagFilter, readTagFilter, writeTagFilter } from '../components/Tags'
+import { matchesTags } from '../lib/tags'
 import { RangePicker, useRangeFilter } from '../components/RangePicker'
 import { Avatar, Badge, Button, EmptyState, Field, Input, Modal, PageHeader, Segmented, Select } from '../components/ui'
 import { useDataset } from '../data/DataProvider'
@@ -19,6 +21,15 @@ export function ConnectionsPage() {
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [selected, setSelected] = useState<string[]>([])
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const tagFilter = readTagFilter(params)
+  function toggleSelected(id: string) {
+    setSelected((old) => old.includes(id) ? old.filter((x) => x !== id) : [...old, id])
+  }
+  function setTags(ids: string[], mode: 'any' | 'all') {
+    setParams((current) => writeTagFilter(current, ids, mode), { replace: true })
+  }
   const stageFilter = params.get('stage') ?? ''
   const sourceFilter = params.get('source') ?? ''
   const rawView = params.get('view') ?? (params.get('archived') === '1' ? 'archived' : 'current')
@@ -42,7 +53,7 @@ export function ConnectionsPage() {
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
-        for (const key of ['stage', 'source', 'range', 'from', 'to']) next.delete(key)
+        for (const key of ['stage', 'source', 'range', 'from', 'to', 'tag', 'tagMode']) next.delete(key)
         return next
       },
       { replace: true },
@@ -91,6 +102,7 @@ export function ConnectionsPage() {
       .filter((c) => inRange(c.first_contact_on, filter.range))
       .filter((c) => !stageFilter || c.stage_id === stageFilter)
       .filter((c) => !sourceFilter || c.source === sourceFilter)
+      .filter((c) => matchesTags(data, c.id, tagFilter.ids, tagFilter.mode))
       .filter((c) => !term || [c.display_name, c.city, c.source].some((v) => v?.toLowerCase().includes(term)))
       .map((c) => ({
         connection: c,
@@ -101,16 +113,18 @@ export function ConnectionsPage() {
           .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0],
       }))
       .sort((a, b) => a.connection.display_name.localeCompare(b.connection.display_name))
-  }, [data, search, view, stageKind, filter.range, filter.today, stageFilter, sourceFilter, completed])
+  }, [data, search, view, stageKind, filter.range, filter.today, stageFilter, sourceFilter, completed, tagFilter.ids, tagFilter.mode])
 
   const chips = [
     stageFilter && { key: 'stage', label: `Stage: ${lookups.stageById.get(stageFilter)?.name ?? '?'}` },
     sourceFilter && { key: 'source', label: `Source: ${sourceFilter}` },
+    tagFilter.ids.length > 0 && { key: 'tag', label: `Tags: ${tagFilter.mode === 'all' ? 'all' : 'any'} selected` },
     filter.preset !== 'all-time' && { key: 'range', label: `First contact: ${describeRange(filter.range)}` },
   ].filter((chip): chip is { key: string; label: string } => Boolean(chip))
 
   const filterControls = (
     <>
+      <TagFilter data={data} ids={tagFilter.ids} mode={tagFilter.mode} onChange={setTags} />
       <Field label="Stage">
         {(id) => (
           <Select id={id} value={stageFilter} onChange={(e) => setParam('stage', e.target.value)}>
@@ -190,7 +204,7 @@ export function ConnectionsPage() {
           {chips.map((chip) => (
             <button
               key={chip.key}
-              onClick={() => (chip.key === 'range' ? filter.setPreset('all-time') : setParam(chip.key, ''))}
+              onClick={() => (chip.key === 'range' ? filter.setPreset('all-time') : chip.key === 'tag' ? setTags([], 'any') : setParam(chip.key, ''))}
               className="inline-flex min-h-8 items-center gap-1 rounded-full bg-brand-50 px-3 text-xs font-medium text-brand-800"
               aria-label={`Remove filter ${chip.label}`}
             >
@@ -204,6 +218,12 @@ export function ConnectionsPage() {
         </div>
       )}
 
+      {selected.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="text-sm">{selected.length} selected</span>
+        <Button size="sm" onClick={() => setBulkOpen(true)}>Bulk edit tags</Button>
+        <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Clear selection</Button>
+      </div>}
+      {bulkOpen && <TagEditor connectionIds={selected} onClose={() => { setBulkOpen(false); setSelected([]) }} />}
       {rows.length === 0 ? (
         <EmptyState title={data.connections.length === 0 ? 'No connections yet' : 'No connections match'}>
           {data.connections.length === 0 ? 'Use + to add the first person you are getting to know.' : 'Try clearing filters or switching to another group above.'}
@@ -214,6 +234,7 @@ export function ConnectionsPage() {
             <table className="w-full text-sm">
               <thead className="bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
                 <tr>
+                  <th className="px-4 py-2.5"><input type="checkbox" aria-label="Select all visible connections" checked={rows.every(({ connection }) => selected.includes(connection.id))} onChange={(e) => setSelected(e.target.checked ? [...new Set([...selected, ...rows.map(({ connection }) => connection.id)])] : selected.filter((id) => !rows.some(({ connection }) => connection.id === id)))} /></th>
                   <th className="px-4 py-2.5 font-medium">Name</th>
                   <th className="px-4 py-2.5 font-medium">Stage</th>
                   <th className="px-4 py-2.5 font-medium">Source</th>
@@ -228,11 +249,13 @@ export function ConnectionsPage() {
                   const stage = lookups.stageById.get(c.stage_id)
                   return (
                     <tr key={c.id} className="hover:bg-stone-50">
+                      <td className="px-4 py-2.5"><input type="checkbox" aria-label={`Select ${c.display_name}`} checked={selected.includes(c.id)} onChange={() => toggleSelected(c.id)} /></td>
                       <td className="px-4 py-2.5">
                         <Link to={`/connections/${c.id}`} className="font-medium text-stone-900 hover:underline">
                           {c.display_name}
                         </Link>
                         {c.city && <span className="ml-2 text-xs text-stone-500">{c.city}</span>}
+                        <ConnectionTagChips data={data} id={c.id} />
                       </td>
                       <td className="px-4 py-2.5">{stage && <Badge color={stage.color}>{stage.name}</Badge>}</td>
                       <td className="px-4 py-2.5 text-stone-600">{c.source ?? '—'}</td>
@@ -262,7 +285,8 @@ export function ConnectionsPage() {
                   ? `${dates} date${dates === 1 ? '' : 's'}`
                   : `First contact ${formatDay(c.first_contact_on)}`
               return (
-                <li key={c.id}>
+                <li key={c.id} className="flex items-center gap-2">
+                  <input type="checkbox" aria-label={`Select ${c.display_name}`} checked={selected.includes(c.id)} onChange={() => toggleSelected(c.id)} />
                   <Link
                     to={`/connections/${c.id}`}
                     className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 active:bg-stone-50"
@@ -273,6 +297,7 @@ export function ConnectionsPage() {
                       <span className="truncate text-xs text-stone-500">{[c.source, detail].filter(Boolean).join(' · ')}</span>
                       <span className="flex flex-wrap items-center gap-1.5">
                         {stage && <Badge color={stage.color}>{stage.name}</Badge>}
+                        <ConnectionTagChips data={data} id={c.id} />
                         {c.archived_at && <Badge>Archived</Badge>}
                         {inactive && <span className="text-xs font-medium text-warning">Inactive</span>}
                       </span>

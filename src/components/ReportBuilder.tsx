@@ -1,3 +1,4 @@
+import { TagFilter } from './Tags'
 import { Copy, Download, Plus, Save, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell as PieCell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -294,6 +295,7 @@ export function ReportBuilder({ initialSavedId, onSavedChange }: { initialSavedI
         {config.metrics.map((metric, index) => {
           const allowed = fields.filter((f) => (metric.op === 'distinct' ? true : metric.op === 'min' || metric.op === 'max' ? f.type === 'number' || f.type === 'money' : f.type === 'number' || f.type === 'money'))
           return (
+
             <div key={index} className="flex flex-wrap gap-2">
               <Select
                 aria-label={`Metric ${index + 1}`}
@@ -481,6 +483,10 @@ export function ReportBuilder({ initialSavedId, onSavedChange }: { initialSavedI
   )
 
   return (
+    <>
+      <div className="mb-3 flex items-center gap-2"><span className="text-sm font-medium">Connection scope</span>
+        <TagFilter data={data} ids={config.tagIds ?? []} mode={config.tagMode ?? 'any'} onChange={(tagIds, tagMode) => update({ tagIds, tagMode })} />
+      </div>
     <div className="flex flex-col gap-4">
       <Card>
         <div className="flex flex-wrap items-end gap-2">
@@ -631,5 +637,6 @@ export function ReportBuilder({ initialSavedId, onSavedChange }: { initialSavedI
         </div>
       </Modal>
     </div>
+    </>
   )
 }

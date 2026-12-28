@@ -37,6 +37,8 @@ function budget(month: string, limit: number, connectionId: string | null = null
 
 // March 2026: A and B are new; A has two completed dates, B none. C is from February.
 const data: Dataset = {
+  tags: [],
+  connectionTags: [],
   profile: { id: owner, base_currency: 'SEK', timezone: TZ, sources: [], date_outcomes: [], dashboard_widgets: null },
   stages,
   categories: [{ ...stamp, id: 'cat', label: 'Food', position: 1, active: true }],

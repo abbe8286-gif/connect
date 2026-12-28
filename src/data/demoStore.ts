@@ -18,6 +18,8 @@ export function normalizeDataset(data: Partial<Dataset> & Pick<Dataset, 'profile
     },
     stages: (data.stages ?? []).map((s) => ({ ...s, hidden: s.hidden ?? false })),
     categories: data.categories ?? [],
+    tags: data.tags ?? [],
+    connectionTags: data.connectionTags ?? [],
     connections: (data.connections ?? []).map((c) => ({ ...c, photo_path: c.photo_path ?? null })),
     stageEvents: data.stageEvents ?? [],
     dates: data.dates ?? [],
@@ -88,6 +90,14 @@ function validate(data: Dataset, table: MutableTable, row: Row, id: string | nul
       if (row['connection_id'] && !hasId(data.connections, row['connection_id'])) throw new Error('Unknown connection')
       if (row['date_id'] && !row['connection_id']) throw new Error('A task linked to a date needs a connection')
       dateMustMatch()
+      return
+    case 'tags':
+      if (!String(row['name'] ?? '').trim()) throw new Error('Tag name is required')
+      if (data.tags.some((t) => t.id !== id && t.name.toLowerCase() === String(row['name']).trim().toLowerCase())) throw new Error('A tag with this name already exists')
+      return
+    case 'connection_tags':
+      if (!hasId(data.connections, row['connection_id']) || !hasId(data.tags, row['tag_id'])) throw new Error('Unknown connection or tag')
+      if (data.connectionTags.some((t) => t.id !== id && t.connection_id === row['connection_id'] && t.tag_id === row['tag_id'])) throw new Error('Tag already assigned')
       return
     case 'saved_reports':
     case 'stages':
@@ -201,6 +211,7 @@ export function createDemoStore(): DataStore {
       switch (table) {
         case 'connections': {
           data.connections = data.connections.filter((c) => c.id !== id)
+          data.connectionTags = data.connectionTags.filter((t) => t.connection_id !== id)
           data.dates = data.dates.filter((d) => d.connection_id !== id)
           data.stageEvents = data.stageEvents.filter((e) => e.connection_id !== id)
           data.budgets = data.budgets.filter((b) => b.connection_id !== id)
@@ -209,6 +220,10 @@ export function createDemoStore(): DataStore {
           data.expenses = data.expenses.map((e) => (e.connection_id === id ? { ...e, connection_id: null, date_id: null } : e))
           break
         }
+        case 'tags':
+          data.tags = data.tags.filter((t) => t.id !== id)
+          data.connectionTags = data.connectionTags.filter((t) => t.tag_id !== id)
+          break
         case 'dates':
           data.dates = data.dates.filter((d) => d.id !== id)
           data.expenses = data.expenses.map((e) => (e.date_id === id ? { ...e, date_id: null } : e))
@@ -225,6 +240,7 @@ export function createDemoStore(): DataStore {
           if (data.expenses.some((e) => e.category_id === id)) throw new Error('This category is used by expenses. Deactivate it instead.')
           data.categories = data.categories.filter((c) => c.id !== id)
           break
+        case 'connection_tags':
         case 'expenses':
         case 'budgets':
         case 'activities':
@@ -264,7 +280,7 @@ export function createDemoStore(): DataStore {
       const current = read()
       const incoming = normalizeDataset(backup)
       const counts: Record<string, number> = {}
-      const collections = ['stages', 'categories', 'connections', 'stageEvents', 'dates', 'expenses', 'budgets', 'activities', 'tasks', 'savedReports'] as const
+      const collections = ['stages', 'categories', 'connections', 'tags', 'connectionTags', 'stageEvents', 'dates', 'expenses', 'budgets', 'activities', 'tasks', 'savedReports'] as const
       const next: Dataset =
         mode === 'replace'
           ? { ...normalizeDataset({ profile: { ...current.profile, ...incoming.profile, id: DEMO_OWNER_ID } }) }

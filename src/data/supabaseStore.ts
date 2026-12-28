@@ -185,7 +185,7 @@ export function createSupabaseStore(url: string, anonKey: string): DataStore {
         .single()
       if (profileResult.error) throw new Error(`Could not load profile: ${friendlyError(profileResult.error).message}`)
 
-      const [stages, categories, connections, stageEvents, dates, expenses, budgets, activities, tasks, savedReports] = await Promise.all([
+      const [stages, categories, connections, stageEvents, dates, expenses, budgets, activities, tasks, savedReports, tags, connectionTags] = await Promise.all([
         fetchAll<Dataset['stages'][number]>('stages', 'position'),
         fetchAll<Dataset['categories'][number]>('expense_categories', 'position'),
         fetchAll<Dataset['connections'][number]>('connections', 'created_at'),
@@ -196,9 +196,13 @@ export function createSupabaseStore(url: string, anonKey: string): DataStore {
         fetchAll<Dataset['activities'][number]>('activities', 'occurred_at'),
         fetchAll<Dataset['tasks'][number]>('tasks', 'created_at'),
         fetchAll<Dataset['savedReports'][number]>('saved_reports', 'name'),
+        fetchAll<Dataset['tags'][number]>('tags', 'name'),
+        fetchAll<Dataset['connectionTags'][number]>('connection_tags', 'created_at'),
       ])
       return {
         profile: profileResult.data as Profile,
+        tags,
+        connectionTags,
         stages,
         categories,
         connections,

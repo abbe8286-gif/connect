@@ -10,6 +10,8 @@ const LABELS: Record<(typeof BACKUP_COLLECTIONS)[number], string> = {
   stages: 'Stages',
   categories: 'Categories',
   connections: 'Connections',
+  tags: 'Tags',
+  connectionTags: 'Tag assignments',
   stageEvents: 'Stage history',
   dates: 'Dates',
   expenses: 'Expenses',

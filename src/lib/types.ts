@@ -53,6 +53,18 @@ export interface Connection extends Owned {
   photo_path: string | null
 }
 
+export interface Tag extends Owned {
+  name: string
+  category: string | null
+  color: string
+  archived_at: string | null
+}
+
+export interface ConnectionTag extends Owned {
+  connection_id: string
+  tag_id: string
+}
+
 export interface StageEvent {
   id: string
   owner_id: string
@@ -128,6 +140,8 @@ export interface SavedReport extends Owned {
 
 export interface Dataset {
   profile: Profile
+  tags: Tag[]
+  connectionTags: ConnectionTag[]
   stages: Stage[]
   categories: ExpenseCategory[]
   connections: Connection[]
@@ -143,6 +157,8 @@ export interface Dataset {
 type ServerFields = 'id' | 'owner_id' | 'created_at' | 'updated_at'
 
 export interface Inserts {
+  tags: Omit<Tag, ServerFields>
+  connection_tags: Omit<ConnectionTag, ServerFields>
   connections: Omit<Connection, ServerFields | 'photo_path'>
   dates: Omit<DateRecord, ServerFields>
   expenses: Omit<Expense, ServerFields | 'base_amount'>
@@ -158,6 +174,8 @@ export type MutableTable = keyof Inserts
 
 /** Where each table's rows live in the loaded Dataset. */
 export const DATASET_KEY = {
+  tags: 'tags',
+  connection_tags: 'connectionTags',
   connections: 'connections',
   dates: 'dates',
   expenses: 'expenses',

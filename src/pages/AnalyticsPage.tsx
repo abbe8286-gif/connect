@@ -4,6 +4,8 @@ import { Link, useSearchParams } from 'react-router'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ActivityTrendCard, BudgetVsSpendCard, CategoryBreakdownCard } from '../components/charts'
 import { FunnelChart } from '../components/FunnelChart'
+import { TagFilter, readTagFilter, writeTagFilter } from '../components/Tags'
+import { scopeByTags } from '../lib/tags'
 import { RangePicker, useRangeFilter } from '../components/RangePicker'
 import { Button, Card, CardTitle, Field, Modal, PageHeader, Select, StatCard } from '../components/ui'
 import { useDataset } from '../data/DataProvider'
@@ -69,14 +71,16 @@ export function AnalyticsPage() {
   const [params, setParams] = useSearchParams()
   const [filtersOpen, setFiltersOpen] = useState(false)
   const source = params.get('source') ?? ''
-  const data = useMemo(() => bySource(fullData, source), [fullData, source])
+  const tagFilter = readTagFilter(params)
+  const data = useMemo(() => bySource(scopeByTags(fullData, tagFilter.ids, tagFilter.mode), source), [fullData, source, tagFilter.ids, tagFilter.mode])
+  const tagControl = <TagFilter data={fullData} ids={tagFilter.ids} mode={tagFilter.mode} onChange={(ids, mode) => setParams((p) => writeTagFilter(p, ids, mode), { replace: true })} />
   const context: AnalyticsContext = { ...filter.context, data }
   const currency = data.profile.base_currency
   const money = (minor: number) => formatMoney(minor, currency)
   const period = describeRange(filter.range)
 
   const funnel = conversionFunnel(context)
-  const sources = sourcePerformance({ ...filter.context })
+  const sources = sourcePerformance(context)
   const outcomes = dateOutcomeSummary(context)
   const activity = activityByMonth(context).map((p) => ({ month: formatMonth(p.month), ...p.byType }))
   const durations = stageDurations(context).filter((r) => r.completedStays > 0 || r.currentCount > 0)
@@ -125,9 +129,10 @@ export function AnalyticsPage() {
         actions={
           <>
             <Button variant="secondary" className="md:hidden" onClick={() => setFiltersOpen(true)}>
-              <SlidersHorizontal className="h-4 w-4" /> Filters{source ? ' (1)' : ''}
+              <SlidersHorizontal className="h-4 w-4" /> Filters{source || tagFilter.ids.length ? ' (active)' : ''}
             </Button>
             <div className="hidden items-center gap-2 md:flex">
+              {tagControl}
               {sourceSelect}
               <RangePicker filter={filter} />
             </div>
@@ -170,13 +175,14 @@ export function AnalyticsPage() {
 
       <Modal title="Analytics filters" open={filtersOpen} onClose={() => setFiltersOpen(false)} confirmDiscard={false}>
         <div className="flex flex-col gap-3 pb-2">
+          {tagControl}
           <Field label="Source">{() => sourceSelect}</Field>
           <div className="flex flex-col gap-1">
             <span className="text-sm font-medium text-stone-700">Period</span>
             <RangePicker filter={filter} />
           </div>
           <div className="sticky bottom-0 -mx-5 mt-2 flex gap-2 border-t border-stone-100 bg-white px-5 pt-3">
-            <Button variant="secondary" className="flex-1" onClick={() => setSource('')}>
+            <Button variant="secondary" className="flex-1" onClick={() => { setParams((p) => { const next = writeTagFilter(p, [], 'any'); next.delete('source'); return next }, { replace: true }) }}>
               Clear
             </Button>
             <Button className="flex-1" onClick={() => setFiltersOpen(false)}>

@@ -1,4 +1,4 @@
-import { Columns3, DatabaseBackup, FlaskConical, LayoutGrid, Shield, SlidersHorizontal } from 'lucide-react'
+import { Columns3, DatabaseBackup, FlaskConical, LayoutGrid, Shield, SlidersHorizontal, Tags } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
 import { Button, Card, CardTitle, ErrorMessage, Field, Input, ListRow, PageHeader, Select } from '../components/ui'
@@ -11,6 +11,7 @@ import { CategorySettings } from './settings/CategorySettings'
 import { DashboardSettings } from './settings/DashboardSettings'
 import { SecuritySettings } from './settings/SecuritySettings'
 import { StageSettings } from './settings/StageSettings'
+import { TagSettings } from './settings/TagSettings'
 
 const splitList = (value: string) => [...new Set(value.split(',').map((s) => s.trim()).filter(Boolean))]
 
@@ -121,6 +122,7 @@ const SECTIONS = [
       </div>
     ),
   },
+  { id: 'tags', label: 'Tags management', subtitle: 'Create and organize connection tags', icon: Tags, render: () => <TagSettings /> },
   { id: 'dashboard', label: 'Dashboard', subtitle: 'Choose and order Home widgets', icon: LayoutGrid, render: () => <DashboardSettings /> },
   { id: 'backup', label: 'Backup & export', subtitle: 'Download or restore your data', icon: DatabaseBackup, render: () => <BackupSettings /> },
   { id: 'demo', label: 'Demo mode', subtitle: 'Reset fictitious data', icon: FlaskConical, render: () => <DemoSettings /> },
@@ -167,6 +169,7 @@ export function SettingsPage() {
           <PreferenceSettings />
           <StageSettings />
           <CategorySettings />
+          <TagSettings />
         </div>
         <div className="flex flex-col gap-4">
           <SecuritySettings />

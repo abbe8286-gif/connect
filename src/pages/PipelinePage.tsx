@@ -3,6 +3,8 @@ import { ChevronDown } from 'lucide-react'
 import { useMemo, useState, type DragEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQuickAdd } from '../components/QuickAdd'
+import { ConnectionTagChips, TagFilter, readTagFilter, writeTagFilter } from '../components/Tags'
+import { matchesTags } from '../lib/tags'
 import { Button, PageHeader, Segmented } from '../components/ui'
 import { useDataset } from '../data/DataProvider'
 import { lastActivityDay } from '../lib/analytics'
@@ -30,6 +32,7 @@ function ConnectionCard({ connection, onMove }: { connection: Connection; onMove
           Move
         </Button>
       </div>
+      <ConnectionTagChips data={data} id={connection.id} />
       <p className="mt-0.5 text-xs text-stone-500">
         {connection.source ?? 'No source'} · {last ? `${daysBetween(last, today)}d since activity` : 'no activity'}
       </p>
@@ -101,6 +104,7 @@ function StageGroup({ stage, connections, onMove }: { stage: Stage; connections:
               <li key={c.id} className="flex items-center gap-2 px-4 py-2">
                 <Link to={`/connections/${c.id}`} className="min-w-0 flex-1 py-1">
                   <span className="block truncate text-sm font-medium">{c.display_name}</span>
+                  <ConnectionTagChips data={data} id={c.id} />
                   <span className="block truncate text-xs text-stone-500">
                     {[c.source, last ? `${daysBetween(last, today)}d since activity` : 'No activity yet'].filter(Boolean).join(' · ')}
                   </span>
@@ -126,6 +130,7 @@ export function PipelinePage() {
   // Phones default to stacked stage groups; dragging is never required to move a card.
   const view: View = rawView === 'board' || rawView === 'list' ? rawView : isMobile ? 'list' : 'board'
   const showClosed = params.get('closed') === '1'
+  const tagFilter = readTagFilter(params)
 
   function setParam(key: string, value: string) {
     setParams(
@@ -143,12 +148,12 @@ export function PipelinePage() {
   const byStage = useMemo(() => {
     const map = new Map<string, Connection[]>()
     for (const c of data.connections) {
-      if (c.archived_at) continue
+      if (c.archived_at || !matchesTags(data, c.id, tagFilter.ids, tagFilter.mode)) continue
       map.set(c.stage_id, [...(map.get(c.stage_id) ?? []), c])
     }
     for (const list of map.values()) list.sort((a, b) => a.display_name.localeCompare(b.display_name))
     return map
-  }, [data.connections])
+  }, [data, tagFilter.ids, tagFilter.mode])
   // Hidden stages stay visible while connections are still in them, so nobody disappears from the board.
   const visibleStages = stages
     .filter((s) => showClosed || s.kind === 'active')
@@ -180,6 +185,7 @@ export function PipelinePage() {
         }
       />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+        <TagFilter data={data} ids={tagFilter.ids} mode={tagFilter.mode} onChange={(ids, mode) => setParams((p) => writeTagFilter(p, ids, mode), { replace: true })} />
         <span className="rounded-full bg-brand-100 px-3 py-1 text-xs font-medium text-brand-800">{activeCount} active</span>
         <button className="min-h-9 font-medium text-brand-700 hover:underline" onClick={() => setParam('closed', showClosed ? '' : '1')} aria-pressed={showClosed}>
           {showClosed ? 'Hide' : 'Show'} closed ({closedCount})

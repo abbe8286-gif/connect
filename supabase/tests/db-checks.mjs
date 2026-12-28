@@ -190,10 +190,50 @@ await as(B, async () => {
   check("other user cannot modify A's tasks", t.affectedRows === 0)
 })
 
+// --- Tags and tag assignments ---
+let tagA
+await as(A, async () => {
+  tagA = (await one(`insert into tags (name, category, color) values ('Outdoors', 'Interests', '#16a34a') returning id, owner_id`))
+  check('tag owner_id defaults to auth.uid()', tagA.owner_id === A)
+  tagA = tagA.id
+  await db.exec(`insert into tags (name, archived_at) values ('Old tag', now())`)
+  await expectError('tag names are unique per owner, ignoring case and spaces', `insert into tags (name) values ('  outdoors ')`, /duplicate key/)
+  await expectError('tag colour must be a hex colour', `insert into tags (name, color) values ('Bad', 'red')`, /check constraint/)
+  await expectError('tag name cannot be blank', `insert into tags (name) values ('   ')`, /check constraint/)
+  await db.exec(`insert into connection_tags (connection_id, tag_id) values ('${otherConnection}', '${tagA}')`)
+  await expectError('a tag is assigned to a connection only once', `insert into connection_tags (connection_id, tag_id) values ('${otherConnection}', '${tagA}')`, /duplicate key/)
+
+  const temp = (await one(`insert into connections (display_name, stage_id) values ('Temp', '${stageA}') returning id`)).id
+  const tempTag = (await one(`insert into tags (name) values ('Temp tag') returning id`)).id
+  await db.exec(`insert into connection_tags (connection_id, tag_id) values ('${temp}', '${tagA}'), ('${otherConnection}', '${tempTag}')`)
+  await db.exec(`delete from connections where id='${temp}'; delete from tags where id='${tempTag}'`)
+  const left = await rows(`select connection_id, tag_id from connection_tags`)
+  check('deleting a connection or a tag removes its assignments', left.length === 1 && left[0].connection_id === otherConnection && left[0].tag_id === tagA, JSON.stringify(left))
+})
+
+await as(B, async () => {
+  const seen = await one(`select (select count(*) from tags)::int t, (select count(*) from connection_tags)::int a`)
+  check("other user sees none of A's tags or assignments", seen.t === 0 && seen.a === 0, JSON.stringify(seen))
+  check('tag names only need to be unique within one account', (await db.query(`insert into tags (name) values ('Outdoors')`)).affectedRows === 1)
+  const tagB = (await one(`select id from tags where name = 'Outdoors'`)).id
+  const connB = (await one(`insert into connections (display_name, stage_id) values ('Alex', '${stageB}') returning id`)).id
+  await expectError("other user cannot put A's tag on their connection", `insert into connection_tags (connection_id, tag_id) values ('${connB}', '${tagA}')`, /foreign key/)
+  await expectError("other user cannot put their tag on A's connection", `insert into connection_tags (connection_id, tag_id) values ('${otherConnection}', '${tagB}')`, /foreign key/)
+  await expectError('other user cannot write assignments as A', `insert into connection_tags (owner_id, connection_id, tag_id) values ('${A}', '${otherConnection}', '${tagA}')`, /row-level security/)
+  const changed = await db.query(`update tags set name = 'hacked' where id = '${tagA}'`)
+  const removed = await db.query(`delete from connection_tags`)
+  check("other user cannot modify A's tags or assignments", changed.affectedRows === 0 && removed.affectedRows === 0)
+  await db.exec(`delete from connections where id='${connB}'; delete from tags where id='${tagB}'`)
+})
+await as(A, async () => {
+  check("A's tag is unchanged by the other user", (await one(`select name from tags where id='${tagA}'`)).name === 'Outdoors')
+})
+
 // --- Backup restore round trip (A's backup restored into B's account) ---
 const TABLES = {
   stages: 'stages', categories: 'expense_categories', connections: 'connections', stageEvents: 'stage_events', dates: 'dates',
   expenses: 'expenses', budgets: 'budgets', activities: 'activities', tasks: 'tasks', savedReports: 'saved_reports',
+  tags: 'tags', connectionTags: 'connection_tags',
 }
 async function snapshot() {
   const out = { profile: await one('select base_currency, timezone, sources, date_outcomes from profiles') }
@@ -203,7 +243,10 @@ async function snapshot() {
 const summary = () => one(`select (select count(*) from connections)::int c, (select count(*) from stage_events)::int ev,
   (select count(*) from dates)::int d, (select count(*) from expenses)::int e, (select coalesce(sum(base_amount), 0)::text from expenses) total,
   (select count(*) from budgets)::int b, (select count(*) from activities)::int a, (select count(*) from tasks)::int t,
-  (select count(*) from stages)::int s, (select count(*) from expense_categories)::int cat, (select count(*) from saved_reports)::int r`)
+  (select count(*) from stages)::int s, (select count(*) from expense_categories)::int cat, (select count(*) from saved_reports)::int r,
+  (select count(*) from tags)::int tg, (select count(*) from tags where archived_at is not null)::int tga,
+  (select string_agg(t.name || '@' || c.display_name, ',' order by t.name) from connection_tags ct
+    join tags t on t.id = ct.tag_id join connections c on c.id = ct.connection_id) ct`)
 const restore = (payload, mode) => db.query('select restore_backup($1::jsonb, $2) as r', [JSON.stringify(payload), mode])
 
 const backup = await as(A, async () => ({ data: await snapshot(), summary: await summary() }))
@@ -231,6 +274,15 @@ await as(B, async () => {
     /foreign key/,
   )
   check('a failed restore changes nothing', JSON.stringify(await summary()) === JSON.stringify(backup.summary))
+
+  const existingTag = await one(`select id, name from tags where archived_at is null`)
+  const target = (await one(`select id from connections where id not in (select connection_id from connection_tags) limit 1`)).id
+  const sameName = { id: crypto.randomUUID(), name: existingTag.name.toUpperCase(), color: '#000000' }
+  const merged2 = (await restore({ tags: [sameName], connectionTags: [{ id: crypto.randomUUID(), connection_id: target, tag_id: sameName.id }] }, 'merge')).rows[0].r
+  const onTarget = await rows(`select tag_id from connection_tags where connection_id = '${target}'`)
+  check('merge restore reuses a same-named tag instead of duplicating it',
+    merged2.tags === 0 && merged2.connectionTags === 1 && onTarget.length === 1 && onTarget[0].tag_id === existingTag.id, JSON.stringify({ merged2, onTarget }))
+  await db.exec(`delete from connection_tags where connection_id = '${target}'`)
 })
 await as(A, async () => {
   check("restoring into B leaves A's data untouched", JSON.stringify(await summary()) === JSON.stringify(backup.summary))
@@ -242,6 +294,9 @@ await as(A, async () => {
   const seen = (await one('select count(*)::int n from connections')).n
   check('with MFA enrolled, an aal1 session sees no data', seen === 0)
   await expectError('with MFA enrolled, an aal1 session cannot write', `insert into tasks (title) values ('x')`, /row-level security/)
+  const tagged = await one(`select (select count(*) from tags)::int t, (select count(*) from connection_tags)::int a`)
+  check('with MFA enrolled, an aal1 session sees no tags or assignments', tagged.t === 0 && tagged.a === 0, JSON.stringify(tagged))
+  await expectError('with MFA enrolled, an aal1 session cannot create tags', `insert into tags (name) values ('x')`, /row-level security/)
 }, 'aal1')
 await as(A, async () => {
   const seen = (await one('select count(*)::int n from connections')).n
@@ -282,8 +337,10 @@ await db.exec(`delete from auth.mfa_factors`)
 
 await db.exec(`set role anon; select set_config('request.jwt.claim.sub', '', false);`)
 const anonVisible = await rows(`select id from connections`).catch((e) => e.message)
+const anonTags = await rows(`select id from tags`).catch((e) => e.message)
 await db.exec('reset role;')
 check('anonymous role reads nothing', Array.isArray(anonVisible) ? anonVisible.length === 0 : /permission denied/.test(anonVisible), String(anonVisible))
+check('anonymous role has no access to tags', /permission denied/.test(String(anonTags)), String(anonTags))
 
 console.log(failures === 0 ? '\nAll database checks passed.' : `\n${failures} check(s) failed.`)
 process.exit(failures === 0 ? 0 : 1)

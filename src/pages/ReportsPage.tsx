@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { RangePicker, useRangeFilter } from '../components/RangePicker'
 import { ReportBuilder } from '../components/ReportBuilder'
+import { TagFilter, readTagFilter, writeTagFilter } from '../components/Tags'
+import { scopeByTags } from '../lib/tags'
 import { Button, Card, EmptyState, ListRow, PageHeader, Segmented } from '../components/ui'
 import { useDataset } from '../data/DataProvider'
 import { downloadFile, formatPercent, NA } from '../lib/format'
@@ -39,7 +41,8 @@ export function ReportsPage() {
   const isBuilder = params.get('report') === 'builder'
   const savedId = params.get('saved')
   const report = REPORTS.find((r) => r.id === params.get('report')) ?? REPORTS[0]!
-  const result = report.build(filter.context)
+  const tagFilter = readTagFilter(params)
+  const result = report.build({ ...filter.context, data: scopeByTags(data, tagFilter.ids, tagFilter.mode) })
   const currency = data.profile.base_currency
   const rightAligned = (kind: ColumnKind) => kind === 'money' || kind === 'number' || kind === 'percent'
 
@@ -179,6 +182,7 @@ export function ReportsPage() {
               <p className="text-sm text-stone-500">{report.description}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <TagFilter data={data} ids={tagFilter.ids} mode={tagFilter.mode} onChange={(ids, mode) => setParams((p) => writeTagFilter(p, ids, mode), { replace: true })} />
               {report.usesRange && <RangePicker filter={filter} />}
               <Button variant="secondary" size="sm" onClick={exportCsv} disabled={result.rows.length === 0}>
                 <Download className="h-4 w-4" /> CSV

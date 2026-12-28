@@ -1,6 +1,6 @@
 import { DATE_STATUSES, type Dataset } from './types'
 
-export const BACKUP_SCHEMA_VERSION = 2
+export const BACKUP_SCHEMA_VERSION = 3
 
 export interface BackupFile {
   app: 'connect-crm'
@@ -14,6 +14,8 @@ export const BACKUP_COLLECTIONS = [
   'stages',
   'categories',
   'connections',
+  'tags',
+  'connectionTags',
   'stageEvents',
   'dates',
   'expenses',
@@ -81,6 +83,7 @@ export function parseBackup(text: string): ParseResult {
   const stageIds = ids('stages')
   const categoryIds = ids('categories')
   const connectionIds = ids('connections')
+  const tagIds = ids('tags')
   const dateIds = ids('dates')
   const dateConnection = new Map(sections.dates.map((d) => [d['id'], d['connection_id']]))
 
@@ -97,6 +100,13 @@ export function parseBackup(text: string): ParseResult {
   for (const c of sections.connections) {
     if (!stageIds.has(c['stage_id'])) missing('A connection points at a stage that is not in the backup', c)
     if (typeof c['display_name'] !== 'string' || !c['display_name'].trim()) missing('A connection has no name', c)
+  }
+  const pairs = new Set<string>()
+  for (const a of sections.connectionTags) {
+    if (!connectionIds.has(a['connection_id']) || !tagIds.has(a['tag_id'])) missing('A tag assignment points at a missing connection or tag', a)
+    const pair = String(a['connection_id']) + ':' + String(a['tag_id'])
+    if (pairs.has(pair)) missing('Duplicate tag assignment', a)
+    pairs.add(pair)
   }
   for (const e of sections.stageEvents) {
     if (!connectionIds.has(e['connection_id'])) missing('Stage history points at a missing connection', e)

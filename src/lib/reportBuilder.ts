@@ -1,3 +1,4 @@
+import { scopeByTags, tagsFor } from './tags'
 import { completedDaysByConnection, dateDay, lastActivityDay, taskBucket } from './analytics'
 import { sumMinor, toMinor } from './money'
 import { inRange, localDate, monthKey, presetRange, type DateRange, type RangePreset } from './period'
@@ -50,6 +51,7 @@ const connections: DatasetDef<Connection> = {
   rows: (d) => d.connections,
   fields: [
     { key: 'name', label: 'Name', type: 'text', get: (r) => r.display_name },
+    { key: 'tags', label: 'Tags', type: 'text', get: (r, c) => tagsFor(c.data, r.id).map((t) => t.name).join(', ') || null },
     { key: 'source', label: 'Source', type: 'enum', get: (r) => r.source || 'Unspecified' },
     { key: 'city', label: 'City', type: 'text', get: (r) => r.city },
     { key: 'stage', label: 'Stage', type: 'enum', get: (r, c) => c.stageName.get(r.stage_id) ?? 'Unknown' },
@@ -199,6 +201,8 @@ export interface Filter {
 
 export interface ReportConfig {
   version: 1
+  tagIds?: string[]
+  tagMode?: 'any' | 'all'
   dataset: DatasetId
   columns: string[]
   groupBy: { field: string; granularity?: Granularity } | null
@@ -331,6 +335,7 @@ export function validateConfig(raw: unknown): { config: ReportConfig; warnings: 
   return {
     config: {
       version: 1,
+      ...(Array.isArray(input['tagIds']) ? { tagIds: input['tagIds'].filter((id): id is string => typeof id === 'string'), tagMode: input['tagMode'] === 'all' ? 'all' as const : 'any' as const } : {}),
       dataset,
       columns: columns.length ? columns : def.defaultColumns,
       groupBy,
@@ -454,6 +459,7 @@ export interface BuilderResult extends ReportResult {
 }
 
 export function runReport(config: ReportConfig, ctx: BuildContext): BuilderResult {
+  if (config.tagIds?.length) ctx = buildContext(scopeByTags(ctx.data, config.tagIds, config.tagMode ?? 'any'), ctx.today, ctx.now)
   const def = datasetDef(config.dataset)
   const fields = new Map(def.fields.map((f) => [f.key, f]))
   const range = configRange(config, ctx.today)
