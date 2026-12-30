@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createDemoDataset } from '../data/demoSeed'
-import { buildContext, defaultConfig, runReport, validateConfig, type ReportConfig } from './reportBuilder'
+import { presetRange, RANGE_PRESETS } from './period'
+import { buildContext, configRange, defaultConfig, runReport, validateConfig, type ReportConfig } from './reportBuilder'
 import { toCsv } from './reports'
 
 const NOW = new Date('2026-12-25T14:00:00Z')
@@ -81,5 +82,17 @@ describe('report builder', () => {
     expect(warnings).toEqual([])
     expect(config).toMatchObject({ dataset: 'expenses', groupBy: { field: 'category' }, chart: 'bar' })
     expect(validateConfig(JSON.parse(JSON.stringify(config))).config).toEqual(config)
+  })
+
+  it('reopens every selectable range without widening saved reports to all time', () => {
+    for (const { value } of RANGE_PRESETS) {
+      const saved = { ...defaultConfig(), ...(value === 'custom' ? december : { range: value }) }
+      const { config } = validateConfig(saved)
+      expect(config.range).toBe(value)
+      expect(configRange(config, ctx.today)).toEqual(
+        value === 'custom' ? { from: december.from, to: december.to } : presetRange(value, ctx.today),
+      )
+    }
+    expect(validateConfig({ ...defaultConfig(), range: 'unknown' }).config.range).toBe('all-time')
   })
 })

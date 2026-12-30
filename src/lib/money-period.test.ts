@@ -41,6 +41,13 @@ describe('period', () => {
   it('builds preset ranges', () => {
     expect(presetRange('last-month', '2026-01-15')).toEqual({ from: '2025-12-01', to: '2025-12-31' })
     expect(presetRange('last-3-months', '2026-03-15')).toEqual({ from: '2026-01-01', to: '2026-03-31' })
+    expect(presetRange('last-6-months', '2026-02-15')).toEqual({ from: '2025-09-01', to: '2026-02-28' })
+    expect(presetRange('last-12-months', '2028-02-29')).toEqual({ from: '2027-03-01', to: '2028-02-29' })
+  })
+
+  it('counts today in the rolling 30 days, including across leap days and year boundaries', () => {
+    expect(presetRange('last-30-days', '2028-03-01')).toEqual({ from: '2028-02-01', to: '2028-03-01' })
+    expect(presetRange('last-30-days', '2026-01-01')).toEqual({ from: '2025-12-03', to: '2026-01-01' })
   })
 
   it('checks whole months inside a range', () => {

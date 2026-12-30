@@ -19,7 +19,7 @@ import { cn } from '../lib/cn'
 type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 
 const buttonStyles: Record<ButtonVariant, string> = {
-  primary: 'bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-800 disabled:bg-brand-600/50',
+  primary: 'bg-brand-700 text-white hover:bg-brand-800 active:bg-brand-900 disabled:bg-brand-700/50',
   secondary: 'border border-stone-200 bg-white text-stone-800 hover:bg-stone-100 active:bg-stone-200',
   ghost: 'text-stone-700 hover:bg-stone-100 active:bg-stone-200',
   danger: 'bg-danger text-white hover:bg-danger/90 active:bg-danger/80 disabled:bg-danger/50',
@@ -47,13 +47,13 @@ export function Button({
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cn('min-w-0 rounded-2xl border border-stone-200 bg-white p-4 shadow-[0_1px_2px_rgb(23_63_59/0.04)]', className)}>{children}</section>
+  return <section className={cn('min-w-0 rounded-2xl border border-stone-200 bg-white p-4', className)}>{children}</section>
 }
 
 export function CardTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-2">
-      <h2 className="text-[15px] font-semibold text-stone-800 md:text-sm">{children}</h2>
+      <h2 className="text-base font-semibold leading-tight tracking-tight">{children}</h2>
       {aside}
     </div>
   )
@@ -88,7 +88,7 @@ export function PageHeader({
         ) : (
           eyebrow && <p className="mb-0.5 text-xs font-medium text-stone-500">{eyebrow}</p>
         )}
-        <h1 className="break-words text-[26px] font-semibold leading-tight tracking-tight md:text-2xl">{title}</h1>
+        <h1 className="break-words text-[27px] font-semibold leading-tight tracking-[-0.04em] md:text-[32px]">{title}</h1>
         {description && <p className="mt-1 text-sm text-stone-500">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -266,8 +266,8 @@ export function ListRow({
     <>
       {icon && <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-800">{icon}</span>}
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium text-stone-900">{title}</span>
-        {subtitle && <span className="block truncate text-xs text-stone-500">{subtitle}</span>}
+        <span className="block font-medium wrap-anywhere text-stone-900">{title}</span>
+        {subtitle && <span className="block text-xs wrap-anywhere text-stone-500">{subtitle}</span>}
       </span>
       {trailing}
       <ChevronRight className="h-4 w-4 shrink-0 text-stone-400" aria-hidden />
@@ -302,6 +302,7 @@ export function Modal({
   onClose,
   children,
   confirmDiscard = true,
+  drawer = false,
 }: {
   title: string
   open: boolean
@@ -309,6 +310,8 @@ export function Modal({
   children: ReactNode
   /** Off for sheets whose changes apply immediately (filters), so there is nothing to discard. */
   confirmDiscard?: boolean
+  /** Show a side panel at larger sizes while keeping the mobile bottom sheet. */
+  drawer?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const dirty = useRef(false)
@@ -367,11 +370,12 @@ export function Modal({
       className={cn(
         'm-auto w-[calc(100%-1.5rem)] max-w-lg overflow-hidden rounded-2xl bg-white p-0 shadow-xl',
         'max-md:mb-[var(--keyboard,0px)] max-md:mt-auto max-md:w-full max-md:max-w-none max-md:rounded-b-none max-md:rounded-t-3xl',
+        drawer && 'md:mr-0 md:h-dvh md:max-h-dvh md:w-md md:rounded-none',
       )}
     >
       {open && (
         <ModalContext.Provider value={{ requestClose }}>
-          <div className="flex max-h-[min(85vh,calc(100dvh-var(--keyboard,0px)-1rem))] flex-col">
+          <div className={cn('flex max-h-[min(90vh,calc(100dvh-var(--keyboard,0px)-1rem))] flex-col', drawer && 'md:h-full md:max-h-full')}>
             <div className="relative flex shrink-0 items-center justify-between gap-2 px-5 pb-2 pt-3 md:pt-5">
               <span aria-hidden className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-stone-300 md:hidden" />
               <h2 className="mt-2 text-lg font-semibold md:mt-0">{title}</h2>

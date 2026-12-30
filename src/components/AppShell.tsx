@@ -13,6 +13,7 @@ import {
   MessageSquarePlus,
   Plus,
   Receipt,
+  Search,
   Settings,
   UserPlus,
   Users,
@@ -20,12 +21,12 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { useData } from '../data/DataProvider'
 import { taskBucket } from '../lib/analytics'
 import { cn } from '../lib/cn'
 import { ErrorBoundary } from './ErrorBoundary'
-import { QuickAddProvider, useQuickAdd, useQuickAddIsOpen, type QuickAddRequest } from './QuickAdd'
+import { QuickAddProvider, useQuickAdd, type QuickAddRequest } from './QuickAdd'
 import { UpdateBanner } from './UpdateBanner'
 import { Button, ListRow, Modal } from './ui'
 
@@ -39,9 +40,9 @@ interface NavItem {
 const NAV: NavItem[] = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/connections', label: 'Connections', icon: Users },
-  { to: '/pipeline', label: 'Pipeline', icon: Columns3, subtitle: 'Stages and moves' },
   { to: '/dates', label: 'Dates & calendar', icon: CalendarDays },
   { to: '/tasks', label: 'Tasks', icon: CheckSquare, subtitle: 'Follow-ups and reminders' },
+  { to: '/pipeline', label: 'Pipeline', icon: Columns3, subtitle: 'Stages and moves' },
   { to: '/activities', label: 'Activities', icon: ActivityIcon, subtitle: 'Interaction timeline' },
   { to: '/budget', label: 'Budget', icon: Wallet },
   { to: '/analytics', label: 'Analytics', icon: LineChart, subtitle: 'Trends and insights' },
@@ -106,39 +107,27 @@ function useOnline(): boolean {
   return online
 }
 
-/** True while the page is being scrolled down, so the floating button stops covering content. */
-function useScrollingDown(): boolean {
-  const [down, setDown] = useState(false)
-  useEffect(() => {
-    let last = window.scrollY
-    const onScroll = () => {
-      const y = window.scrollY
-      if (Math.abs(y - last) > 8) {
-        setDown(y > last && y > 80)
-        last = y
-      }
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
-  return down
+function useSearchPath() {
+  const { pathname, search } = useLocation()
+  const params = new URLSearchParams(pathname === '/connections' ? search : '')
+  params.set('focus', 'search')
+  return `/connections?${params}`
 }
 
-/** True while a text field has focus, i.e. the on-screen keyboard is likely showing. */
-function useTyping(): boolean {
-  const [typing, setTyping] = useState(false)
+function useSearchShortcut() {
+  const navigate = useNavigate()
+  const searchPath = useSearchPath()
   useEffect(() => {
-    const isField = (el: EventTarget | null) => el instanceof HTMLElement && el.matches('input, textarea, select, [contenteditable="true"]')
-    const onIn = (event: FocusEvent) => isField(event.target) && setTyping(true)
-    const onOut = () => setTyping(false)
-    document.addEventListener('focusin', onIn)
-    document.addEventListener('focusout', onOut)
-    return () => {
-      document.removeEventListener('focusin', onIn)
-      document.removeEventListener('focusout', onOut)
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== '/' || event.metaKey || event.altKey || event.ctrlKey || event.defaultPrevented) return
+      if (document.querySelector('dialog[open]')) return
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input,textarea,select'))) return
+      event.preventDefault()
+      void navigate(searchPath)
     }
-  }, [])
-  return typing
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [navigate, searchPath])
 }
 
 /** New screens start at the top; going back returns to where you were. Filter changes (replace) keep position. */
@@ -165,70 +154,40 @@ function ScrollManager() {
   return null
 }
 
-function SidebarQuickAdd({ compact }: { compact: boolean }) {
+export function WorkspaceActions({ placement }: { placement: 'mobile' | 'sidebar' | 'home' }) {
   const quickAdd = useQuickAdd()
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const close = (event: MouseEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [open])
-
-  return (
-    <div ref={ref} className="relative">
-      <Button onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="menu" aria-label="Quick add" className={cn('w-full', compact && 'px-0')}>
-        <Plus className="h-4 w-4" />
-        <span className={cn(compact && 'sr-only')}>Quick add</span>
-      </Button>
-      {open && (
-        <div role="menu" className="absolute left-0 top-12 z-40 w-56 overflow-hidden rounded-xl border border-stone-200 bg-white py-1 shadow-lg">
-          {QUICK_ADD.map(({ kind, label, icon: Icon }) => (
-            <button
-              key={kind}
-              role="menuitem"
-              className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-stone-100"
-              onClick={() => {
-                setOpen(false)
-                quickAdd({ kind })
-              }}
-            >
-              <Icon className="h-4 w-4 text-stone-500" />
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** Phone quick-add: a floating button that opens a bottom sheet with the five create actions. */
-function FloatingQuickAdd() {
-  const quickAdd = useQuickAdd()
-  const sheetOpen = useQuickAddIsOpen()
+  const searchPath = useSearchPath()
   const [menuOpen, setMenuOpen] = useState(false)
-  const scrollingDown = useScrollingDown()
-  const typing = useTyping()
-  const hidden = scrollingDown || typing || sheetOpen || menuOpen
-
+  const mobile = placement === 'mobile'
+  const sidebar = placement === 'sidebar'
   return (
-    <>
+    <div className={cn('flex items-center', !mobile && 'gap-2', sidebar && 'max-lg:flex-col', placement === 'home' && 'ml-auto max-md:hidden')}>
+      <Link
+        to={searchPath}
+        title="Find a connection (/)"
+        aria-label="Find a connection"
+        className={cn(
+          'flex h-11 min-w-11 items-center justify-center gap-2 rounded-xl',
+          !mobile && 'border border-stone-200 bg-white text-sm text-stone-500 hover:bg-stone-100',
+          placement === 'home' && 'xl:w-60 xl:justify-start xl:px-3',
+        )}
+      >
+        <Search className="h-5 w-5" />
+        {placement === 'home' && <span className="hidden xl:inline">Find a connection</span>}
+        {placement === 'home' && <kbd className="ml-auto hidden rounded border border-stone-200 px-1.5 text-xs xl:inline">/</kbd>}
+      </Link>
       <button
         aria-label="Quick add"
         aria-haspopup="dialog"
         onClick={() => setMenuOpen(true)}
         className={cn(
-          'fixed right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg transition-transform duration-200 active:bg-brand-800 md:hidden',
-          'bottom-[calc(5rem+env(safe-area-inset-bottom))]',
-          hidden && 'pointer-events-none translate-y-40',
+          'inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-xl text-sm font-semibold whitespace-nowrap text-white',
+          !mobile && 'bg-brand-700 px-4 hover:bg-brand-800',
+          sidebar && 'w-full max-lg:px-0',
         )}
       >
-        <Plus className="h-6 w-6" />
+        <Plus className="h-5 w-5" />
+        {mobile ? 'Add' : <span className={cn(sidebar && 'max-lg:sr-only')}>Quick add</span>}
       </button>
       <Modal title="Quick add" open={menuOpen} onClose={() => setMenuOpen(false)}>
         <ul className="flex flex-col gap-2 pb-1">
@@ -247,7 +206,7 @@ function FloatingQuickAdd() {
           ))}
         </ul>
       </Modal>
-    </>
+    </div>
   )
 }
 
@@ -259,23 +218,31 @@ function StatusChip() {
       className="inline-flex min-h-11 items-center"
       aria-label="Demo mode: fictitious data stored only in this browser"
     >
-      <span className="rounded-full border border-amber-300/70 bg-amber-200/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100">Demo data</span>
+      <span className="rounded-full border border-amber-300/70 bg-amber-200/20 px-2 py-1 text-[11px] font-semibold text-amber-100">Demo<span className="max-[370px]:hidden"> data</span></span>
     </NavLink>
   ) : (
     <span className="rounded-full border border-brand-200/50 px-2.5 py-1 text-[11px] font-medium text-brand-100">Private</span>
   )
 }
 
-/** Phone app bar: compact brand mark and environment status; contextual back links live in each screen header. */
-function MobileAppBar() {
+function Brand() {
+  return (
+    <svg viewBox="0 0 38 30" fill="none" stroke="currentColor" strokeWidth="3.5" aria-hidden className="h-7 w-8 shrink-0">
+      <circle cx="12" cy="15" r="9.5" />
+      <circle cx="26" cy="15" r="9.5" />
+    </svg>
+  )
+}
+
+function MobileAppBar({ home }: { home: string }) {
   return (
     <header className="sticky top-0 z-20 bg-brand-800 pt-[env(safe-area-inset-top)] text-white md:hidden">
-      <div className="flex h-14 items-center justify-between px-4">
-        <NavLink to="/" className="flex min-h-11 items-center gap-2 text-lg font-bold tracking-tight">
-          <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-7 w-7 rounded-lg" />
-          Connect.
+      <div className="flex h-14 items-center justify-between gap-1 px-4 max-[359px]:px-3">
+        <NavLink to={home} className="flex min-h-11 items-center gap-1.5 text-lg font-bold tracking-tight">
+          <Brand /> Connect
         </NavLink>
         <StatusChip />
+        <WorkspaceActions placement="mobile" />
       </div>
     </header>
   )
@@ -305,45 +272,47 @@ export function AppShell() {
   const { store, user } = useData()
   const dueTasks = useDueTaskCount()
   const location = useLocation()
+  useSearchShortcut()
+  // Preserve the last Home view and range across drill-downs, only for this signed-in session.
+  const [home, setHome] = useState('/')
+  if (location.pathname === '/' && home !== '/' + location.search) setHome('/' + location.search)
   const activeMobile = MOBILE_NAV.find((item) => item.owns.some((prefix) => location.pathname.startsWith(prefix)))?.to ?? '/'
 
   return (
     <QuickAddProvider>
       <ScrollManager />
-      <div className="min-h-dvh md:grid md:grid-cols-[4.75rem_1fr] lg:grid-cols-[15rem_1fr]">
+      <div className="min-h-dvh md:grid md:grid-cols-[4.75rem_minmax(0,1fr)] lg:grid-cols-[13.25rem_minmax(0,1fr)]">
         <aside className="sticky top-0 hidden h-dvh flex-col gap-4 border-r border-stone-200 bg-white p-3 md:flex lg:p-4" aria-label="Sidebar">
-          <div className="flex items-center justify-center gap-2 pt-1 lg:justify-start lg:px-2">
-            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="h-8 w-8 lg:h-7 lg:w-7" />
-            <span className="hidden text-lg font-semibold tracking-tight lg:inline">Connect</span>
-          </div>
-          <div className="lg:hidden">
-            <SidebarQuickAdd compact />
-          </div>
-          <div className="hidden lg:block">
-            <SidebarQuickAdd compact={false} />
-          </div>
-          <nav className="flex flex-col gap-0.5 overflow-y-auto" aria-label="Main">
+          <NavLink to={home} aria-label="Connect home" className="flex min-h-12 items-center justify-center gap-2 text-[23px] font-bold tracking-[-0.05em] lg:justify-start lg:px-2">
+            <Brand /><span className="hidden lg:inline">Connect</span>
+          </NavLink>
+          {location.pathname !== '/' && <WorkspaceActions placement="sidebar" />}
+          <nav className="flex min-h-0 flex-col gap-1 overflow-y-auto" aria-label="Main">
             {NAV.map(({ to, label, icon: Icon }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={to === '/'}
-                title={label}
-                className={({ isActive }) =>
-                  cn(
-                    'relative flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium max-lg:justify-center',
-                    isActive ? 'bg-brand-50 text-brand-800' : 'text-stone-600 hover:bg-stone-100',
-                  )
-                }
-              >
-                <Icon className="h-5 w-5 shrink-0 lg:h-4 lg:w-4" />
-                <span className="max-lg:sr-only">{label}</span>
-                {to === '/tasks' && (
-                  <span className="max-lg:absolute max-lg:right-1 max-lg:top-1 lg:ml-auto">
-                    <CountBadge count={dueTasks} />
-                  </span>
+              <div key={to}>
+                {(to === '/' || to === '/activities') && (
+                  <p className={cn('hidden px-3 pb-2 text-[11px] font-semibold tracking-widest text-stone-500 uppercase lg:block', to !== '/' && 'pt-4')}>
+                    {to === '/' ? 'Workspace' : 'Review'}
+                  </p>
                 )}
-              </NavLink>
+                <NavLink
+                  to={to === '/' ? home : to}
+                  end={to === '/'}
+                  title={label}
+                  className={({ isActive }) => cn(
+                    'relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium max-lg:justify-center',
+                    isActive ? 'bg-brand-100 font-semibold text-brand-800' : 'text-stone-600 hover:bg-stone-100',
+                  )}
+                >
+                  <Icon className="size-5 shrink-0" />
+                  <span className="max-lg:sr-only">{label}</span>
+                  {to === '/tasks' && (
+                    <span className="max-lg:absolute max-lg:right-1 max-lg:top-1 lg:ml-auto">
+                      <CountBadge count={dueTasks} />
+                    </span>
+                  )}
+                </NavLink>
+              </div>
             ))}
           </nav>
           {store.mode === 'supabase' && (
@@ -358,30 +327,30 @@ export function AppShell() {
         </aside>
 
         <div className="flex min-w-0 flex-col">
-          <MobileAppBar />
+          <MobileAppBar home={home} />
           <Banners />
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-[calc(9rem+env(safe-area-inset-bottom))] pt-4 max-[359px]:px-3 md:px-6 md:pb-10 md:pt-6 lg:px-8 lg:pt-8">
+          <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] pt-4 max-[359px]:px-3 md:px-6 md:pb-10 md:pt-6 lg:px-8">
             <ErrorBoundary key={location.pathname}>
               <Outlet />
             </ErrorBoundary>
           </main>
         </div>
 
-        <FloatingQuickAdd />
         <nav
           aria-label="Main"
-          className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-stone-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+          className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-[1fr_1.42fr_1fr_1fr_1fr] border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
         >
           {MOBILE_NAV.map(({ to, label, icon: Icon }) => {
             const active = to === activeMobile
             return (
               <NavLink
                 key={to}
-                to={to}
+                to={to === '/' ? home : to}
                 aria-current={active ? 'page' : undefined}
-                className={cn('flex min-h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium', active ? 'text-brand-800' : 'text-stone-500')}
+                className={cn('relative flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-medium max-[359px]:text-[11px]', active ? 'font-semibold text-brand-800' : 'text-stone-500')}
               >
-                <span className={cn('relative flex h-7 w-12 items-center justify-center rounded-full', active && 'bg-brand-100')}>
+                {active && <span aria-hidden className="absolute top-0 h-0.5 w-9 rounded-full bg-brand-700" />}
+                <span className="relative flex h-6 w-12 items-center justify-center">
                   <Icon className="h-5 w-5" />
                   {to === '/more' && dueTasks > 0 && (
                     <span aria-label={dueLabel(dueTasks)} className="absolute right-1.5 top-0 h-2.5 w-2.5 rounded-full bg-warning ring-2 ring-white" />

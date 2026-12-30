@@ -123,7 +123,7 @@ const SECTIONS = [
     ),
   },
   { id: 'tags', label: 'Tags management', subtitle: 'Create and organize connection tags', icon: Tags, render: () => <TagSettings /> },
-  { id: 'dashboard', label: 'Dashboard', subtitle: 'Choose and order Home widgets', icon: LayoutGrid, render: () => <DashboardSettings /> },
+  { id: 'dashboard', label: 'Dashboard', subtitle: 'Choose and order Progress graphs', icon: LayoutGrid, render: () => <DashboardSettings /> },
   { id: 'backup', label: 'Backup & export', subtitle: 'Download or restore your data', icon: DatabaseBackup, render: () => <BackupSettings /> },
   { id: 'demo', label: 'Demo mode', subtitle: 'Reset fictitious data', icon: FlaskConical, render: () => <DemoSettings /> },
 ] as const

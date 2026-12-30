@@ -4,16 +4,19 @@ export interface DateRange {
   to: string
 }
 
-export type RangePreset = 'this-month' | 'last-month' | 'last-3-months' | 'this-year' | 'all-time' | 'custom'
-
-export const RANGE_PRESETS: readonly { value: RangePreset; label: string }[] = [
+export const RANGE_PRESETS = [
   { value: 'this-month', label: 'This month' },
   { value: 'last-month', label: 'Last month' },
+  { value: 'last-30-days', label: 'Last 30 days' },
   { value: 'last-3-months', label: 'Last 3 months' },
+  { value: 'last-6-months', label: 'Last 6 months' },
+  { value: 'last-12-months', label: 'Last 12 months' },
   { value: 'this-year', label: 'This year' },
   { value: 'all-time', label: 'All time' },
   { value: 'custom', label: 'Custom' },
-]
+] as const
+
+export type RangePreset = (typeof RANGE_PRESETS)[number]['value']
 
 const ALL_TIME: DateRange = { from: '1900-01-01', to: '9999-12-31' }
 
@@ -58,6 +61,13 @@ export function addMonths(localDay: string, months: number): string {
   return date.toISOString().slice(0, 10)
 }
 
+/** Calendar-day arithmetic on local date strings, independent of DST. */
+export function addDays(localDay: string, days: number): string {
+  const date = new Date(`${localDay}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
 export function presetRange(preset: Exclude<RangePreset, 'custom'>, today: string): DateRange {
   switch (preset) {
     case 'this-month':
@@ -66,8 +76,14 @@ export function presetRange(preset: Exclude<RangePreset, 'custom'>, today: strin
       const start = addMonths(today, -1)
       return { from: start, to: lastOfMonth(start) }
     }
+    case 'last-30-days':
+      return { from: addDays(today, -29), to: today }
     case 'last-3-months':
       return { from: addMonths(today, -2), to: lastOfMonth(today) }
+    case 'last-6-months':
+      return { from: addMonths(today, -5), to: lastOfMonth(today) }
+    case 'last-12-months':
+      return { from: addMonths(today, -11), to: lastOfMonth(today) }
     case 'this-year':
       return { from: `${today.slice(0, 4)}-01-01`, to: `${today.slice(0, 4)}-12-31` }
     case 'all-time':

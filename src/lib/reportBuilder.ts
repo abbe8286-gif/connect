@@ -1,7 +1,7 @@
 import { scopeByTags, tagsFor } from './tags'
 import { completedDaysByConnection, dateDay, lastActivityDay, taskBucket } from './analytics'
 import { sumMinor, toMinor } from './money'
-import { inRange, localDate, monthKey, presetRange, type DateRange, type RangePreset } from './period'
+import { inRange, localDate, monthKey, presetRange, RANGE_PRESETS, type DateRange, type RangePreset } from './period'
 import type { Cell, ColumnKind, ReportColumn, ReportResult } from './reports'
 import { ACTIVITY_TYPES, type Activity, type Budget, type Connection, type Dataset, type DateRecord, type Expense, type StageEvent, type Task } from './types'
 
@@ -275,7 +275,6 @@ export function metricLabel(dataset: DatasetId, metric: Metric): string {
   return metric.op === 'count' ? 'Count' : `${METRIC_LABELS[metric.op]} of ${field?.label ?? '?'}`
 }
 
-const RANGE_VALUES: RangePreset[] = ['this-month', 'last-month', 'last-3-months', 'this-year', 'all-time', 'custom']
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /**
@@ -325,7 +324,7 @@ export function validateConfig(raw: unknown): { config: ReportConfig; warnings: 
     })
     .map((f) => ({ field: String(f['field']), op: f['op'] as FilterOp, ...(typeof f['value'] === 'string' ? { value: f['value'] } : {}) }))
 
-  const range = RANGE_VALUES.find((r) => r === input['range']) ?? 'all-time'
+  const range = RANGE_PRESETS.find((r) => r.value === input['range'])?.value ?? 'all-time'
   const from = typeof input['from'] === 'string' && DAY.test(input['from']) ? input['from'] : undefined
   const to = typeof input['to'] === 'string' && DAY.test(input['to']) ? input['to'] : undefined
   const s = input['sort'] as Record<string, unknown> | null | undefined

@@ -5,21 +5,25 @@ import type { AnalyticsContext } from '../lib/analytics'
 import { describeRange, presetRange, RANGE_PRESETS, todayIn, type DateRange, type RangePreset } from '../lib/period'
 import { Input, Select } from './ui'
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/
+function isDay(value: string | null): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const day = new Date(`${value}T00:00:00Z`)
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === value
+}
 
-function isPreset(value: string | null): value is RangePreset {
-  return RANGE_PRESETS.some((p) => p.value === value)
+function isPreset(value: string | null): value is Exclude<RangePreset, 'custom'> {
+  return value !== 'custom' && RANGE_PRESETS.some((p) => p.value === value)
 }
 
 /** Date range kept in the URL (?range=… or ?from=…&to=…) so filtered views are linkable. */
-export function useRangeFilter(defaultPreset: Exclude<RangePreset, 'custom'> = 'this-month') {
+export function useRangeFilter(defaultPreset: Exclude<RangePreset, 'custom'> = 'this-month', clock?: Date) {
   const { data } = useDataset()
   const [params, setParams] = useSearchParams()
-  const today = todayIn(data.profile.timezone)
+  const today = todayIn(data.profile.timezone, clock)
   const from = params.get('from')
   const to = params.get('to')
   const rawPreset = params.get('range')
-  const preset: RangePreset = from && to && DAY.test(from) && DAY.test(to) ? 'custom' : isPreset(rawPreset) ? rawPreset : defaultPreset
+  const preset: RangePreset = isDay(from) && isDay(to) && from <= to ? 'custom' : isPreset(rawPreset) ? rawPreset : defaultPreset
 
   const range: DateRange = useMemo(() => {
     if (preset === 'custom') return { from: from!, to: to! }
@@ -46,6 +50,7 @@ export function useRangeFilter(defaultPreset: Exclude<RangePreset, 'custom'> = '
   }
 
   function setCustom(next: DateRange) {
+    if (next.from > next.to) return
     setParams(
       (current) => {
         const updated = new URLSearchParams(current)
@@ -59,8 +64,8 @@ export function useRangeFilter(defaultPreset: Exclude<RangePreset, 'custom'> = '
   }
 
   const context: AnalyticsContext = useMemo(
-    () => ({ data, range, today, now: new Date().toISOString() }),
-    [data, range, today],
+    () => ({ data, range, today, now: (clock ?? new Date()).toISOString() }),
+    [data, range, today, clock],
   )
 
   return { range, preset, today, setPreset, setCustom, context, query: rangeQuery(preset, range) }

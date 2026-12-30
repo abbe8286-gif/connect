@@ -6,14 +6,13 @@ import { Modal } from './ui'
 export type QuickAddRequest =
   | { kind: 'connection'; connection?: Connection }
   | { kind: 'stage'; connection: Connection; stageId?: string }
-  | { kind: 'date'; date?: DateRecord; connectionId?: string }
+  | { kind: 'date'; date?: DateRecord; connectionId?: string; day?: string }
   | { kind: 'expense'; expense?: Expense; connectionId?: string; dateId?: string }
   | { kind: 'budget'; budget?: Budget }
   | { kind: 'activity'; activity?: Activity; connectionId?: string }
   | { kind: 'task'; task?: Task; connectionId?: string }
 
 const QuickAddContext = createContext<((request: QuickAddRequest) => void) | null>(null)
-const QuickAddOpenContext = createContext(false)
 
 function titleFor(request: QuickAddRequest): string {
   switch (request.kind) {
@@ -48,6 +47,7 @@ function FormFor({ request, onDone, open }: { request: QuickAddRequest; onDone: 
       return (
         <DateForm
           date={request.date}
+          day={request.day}
           connectionId={request.connectionId}
           onDone={onDone}
           onAddExpense={(dateId) => open({ kind: 'expense', dateId })}
@@ -80,19 +80,12 @@ export function QuickAddProvider({ children }: { children: ReactNode }) {
 
   return (
     <QuickAddContext.Provider value={open}>
-      <QuickAddOpenContext.Provider value={request !== null}>
-        {children}
-        <Modal title={request ? titleFor(request) : ''} open={request !== null} onClose={close}>
-          {request && <FormFor key={version} request={request} onDone={close} open={open} />}
-        </Modal>
-      </QuickAddOpenContext.Provider>
+      {children}
+      <Modal title={request ? titleFor(request) : ''} open={request !== null} onClose={close}>
+        {request && <FormFor key={version} request={request} onDone={close} open={open} />}
+      </Modal>
     </QuickAddContext.Provider>
   )
-}
-
-/** True while a create/edit sheet is showing. */
-export function useQuickAddIsOpen(): boolean {
-  return useContext(QuickAddOpenContext)
 }
 
 export function useQuickAdd(): (request: QuickAddRequest) => void {

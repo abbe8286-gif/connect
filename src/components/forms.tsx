@@ -296,11 +296,13 @@ const SUGGESTED_STAGE: Partial<Record<DateStatus, string>> = {
 
 export function DateForm({
   date,
+  day,
   connectionId,
   onDone,
   onAddExpense,
 }: {
   date?: DateRecord
+  day?: string
   connectionId?: string
   onDone: () => void
   onAddExpense?: (dateId: string) => void
@@ -315,7 +317,7 @@ export function DateForm({
     ? [...data.profile.date_outcomes, date.outcome]
     : data.profile.date_outcomes
   const [startsAt, setStartsAt] = useState(
-    date ? toLocalInputValue(date.starts_at, tz) : `${todayIn(tz)}T19:00`,
+    date ? toLocalInputValue(date.starts_at, tz) : `${day ?? todayIn(tz)}T19:00`,
   )
   const [status, setStatus] = useState<DateStatus>(date?.status ?? 'planned')
   const [venue, setVenue] = useState(date?.venue ?? '')

@@ -1,31 +1,27 @@
 import {
   Archive,
   ArchiveRestore,
-  CalendarPlus,
   ListPlus,
-  MessageSquarePlus,
   MoreHorizontal,
   Pencil,
   Receipt,
-  Shuffle,
   Trash2,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { STATUS_COLORS } from '../components/CalendarView'
+import { ProfileActions, ProfileHeader, ProfileOverview } from '../components/ConnectionProfile'
 import { useQuickAdd, type QuickAddRequest } from '../components/QuickAdd'
 import { TaskRow } from '../components/TaskRow'
-import { ConnectionTagChips, TagEditor } from '../components/Tags'
-import { Avatar, Badge, Button, Card, CardTitle, EmptyState, ErrorMessage, FormActions, ListRow, Modal, PageHeader, StatCard } from '../components/ui'
+import { TagEditor } from '../components/Tags'
+import { Badge, Button, Card, CardTitle, EmptyState, ErrorMessage, FormActions, ListRow, Modal, PageHeader, StatCard } from '../components/ui'
 import { useDataset } from '../data/DataProvider'
-import { dateDay, lastActivityDay, taskBucket } from '../lib/analytics'
 import { cn } from '../lib/cn'
+import { activityLabels, connectionProfile } from '../lib/connectionProfile'
 import { errorMessage, NA } from '../lib/format'
 import { formatMoney, sumMinor, toMinor } from '../lib/money'
-import { daysBetween, firstOfMonth, formatDateTime, formatDay, todayIn } from '../lib/period'
-import { ACTIVITY_TYPES, type Connection } from '../lib/types'
-
-const INACTIVE_AFTER_DAYS = 30
+import { firstOfMonth, formatDateTime, formatDay } from '../lib/period'
+import type { Connection } from '../lib/types'
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
@@ -133,7 +129,7 @@ function Timeline({ items, timeZone }: { items: TimelineItem[]; timeZone: string
 
 export function ConnectionDetailPage() {
   const { id } = useParams()
-  const { data, lookups, photoUrls, mutate } = useDataset()
+  const { data, lookups, mutate } = useDataset()
   const quickAdd = useQuickAdd()
   const [params, setParams] = useSearchParams()
   const [editingTags, setEditingTags] = useState(false)
@@ -155,49 +151,28 @@ export function ConnectionDetailPage() {
   const tz = data.profile.timezone
   const currency = data.profile.base_currency
   const money = (minor: number) => formatMoney(minor, currency)
-  const now = new Date().toISOString()
-  const today = todayIn(tz)
-  const stage = lookups.stageById.get(connection.stage_id)
-  const dates = data.dates.filter((d) => d.connection_id === connection.id).sort((a, b) => b.starts_at.localeCompare(a.starts_at))
+  const profile = connectionProfile(data, connection)
+  const { today, dates, completed, activities, tasks, openTasks, lastActivity } = profile
   const expenses = data.expenses.filter((e) => e.connection_id === connection.id).sort((a, b) => b.spent_on.localeCompare(a.spent_on))
-  const activities = data.activities.filter((a) => a.connection_id === connection.id).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
   const history = data.stageEvents.filter((e) => e.connection_id === connection.id)
-  const tasks = data.tasks
-    .filter((t) => t.connection_id === connection.id)
-    .map((task) => ({ task, bucket: taskBucket(task, now, tz) }))
-    .sort((a, b) => Number(a.bucket === 'completed') - Number(b.bucket === 'completed') || (a.task.due_at ?? '9').localeCompare(b.task.due_at ?? '9'))
-  const openTasks = tasks.filter((t) => t.bucket !== 'completed')
 
-  const completed = dates.filter((d) => d.status === 'completed' && dateDay(d, tz) <= today)
   const completedIds = new Set(completed.map((d) => d.id))
   const linkedMinor = sumMinor(
     expenses.filter((e) => e.date_id && completedIds.has(e.date_id)),
     (e) => e.base_amount,
   )
   const totalMinor = sumMinor(expenses, (e) => e.base_amount)
-  const lastActivity = lastActivityDay(data, connection.id, today)
-  const inactiveDays = daysBetween(lastActivity ?? connection.first_contact_on, today)
-  const isActiveStage = stage?.kind === 'active' && connection.archived_at === null
-  const nextDate = [...dates].filter((d) => d.status === 'planned' && d.starts_at > now).sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0]
   const monthBudget = data.budgets.find((b) => b.connection_id === connection.id && b.month === firstOfMonth(today))
   const monthSpent = sumMinor(
     expenses.filter((e) => e.spent_on.slice(0, 7) === today.slice(0, 7)),
     (e) => e.base_amount,
   )
-  const typeLabel = new Map(ACTIVITY_TYPES.map((t) => [t.value, t.label]))
-  const latestInteraction = [
-    ...activities.map((a) => ({ at: a.occurred_at, label: `${typeLabel.get(a.type) ?? a.type}${a.notes ? ` · ${a.notes}` : ''}` })),
-    ...completed.map((d) => ({ at: d.starts_at, label: `Completed date${d.venue ? ` · ${d.venue}` : ''}` })),
-  ]
-    .filter((x) => x.at <= now)
-    .sort((a, b) => b.at.localeCompare(a.at))[0]
-
   const timeline: TimelineItem[] = [
     ...activities.map((a) => ({
       id: a.id,
       at: a.occurred_at,
       kind: 'activity' as const,
-      title: typeLabel.get(a.type) ?? a.type,
+      title: activityLabels.get(a.type) ?? a.type,
       detail: a.notes,
       color: '#337c76',
       edit: { kind: 'activity' as const, activity: a },
@@ -278,28 +253,14 @@ export function ConnectionDetailPage() {
         }
       />
 
-      <Card className="mb-3 flex flex-col items-center gap-2 py-5 text-center md:flex-row md:items-center md:gap-4 md:py-4 md:text-left">
-        <Avatar name={connection.display_name} src={connection.photo_path ? photoUrls[connection.photo_path] : null} size="xl" />
-        <div className="min-w-0">
-          <h2 className="break-words text-2xl font-semibold tracking-tight">{connection.display_name}</h2>
-          <div className="mt-1 flex flex-wrap items-center justify-center gap-2 md:justify-start">
-            {stage && <Badge color={stage.color}>{stage.name}</Badge>}
-            {connection.archived_at && <Badge>Archived</Badge>}
-            {isActiveStage && inactiveDays >= INACTIVE_AFTER_DAYS && <Badge color="#a65a14">Inactive {inactiveDays} days</Badge>}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center justify-center gap-2 md:justify-start">
-            <ConnectionTagChips data={data} id={connection.id} />
-            <Button size="sm" variant="ghost" onClick={() => setEditingTags(true)}>Edit tags</Button>
-          </div>
-          <p className="mt-1 text-sm text-stone-500">
-            {[connection.source, connection.city, `First contact ${formatDay(connection.first_contact_on)}`].filter(Boolean).join(' · ')}
-          </p>
-        </div>
+      <Card className="mb-3 flex flex-col gap-3">
+        <ProfileHeader profile={profile} onEditTags={() => setEditingTags(true)} />
+        <ProfileActions connectionId={connection.id} />
       </Card>
       <ErrorMessage message={error} />
       {editingTags && <TagEditor connectionIds={[connection.id]} onClose={() => setEditingTags(false)} />}
 
-      <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mb-3 grid grid-cols-2 gap-3 wrap-anywhere xl:grid-cols-4">
         <StatCard label="Completed dates" value={completed.length} />
         <StatCard label="Total spent" value={money(totalMinor)} detail="Actual, all linked expenses" />
         {monthBudget ? (
@@ -310,35 +271,16 @@ export function ConnectionDetailPage() {
             detail={monthSpent > toMinor(monthBudget.limit_amount) ? 'Over this connection’s budget' : `of ${money(toMinor(monthBudget.limit_amount))}`}
           />
         ) : (
-          <div className="max-md:hidden">
-            <StatCard
-              label="Avg per completed date"
-              value={completed.length ? money(Math.round(linkedMinor / completed.length)) : NA}
-              detail="Date-linked expenses only"
-            />
-          </div>
+          <StatCard
+            label="Avg per completed date"
+            value={completed.length ? money(Math.round(linkedMinor / completed.length)) : NA}
+            detail="Date-linked expenses only"
+          />
         )}
-        <div className="max-md:hidden">
-          <StatCard label="Last activity" value={lastActivity ? formatDay(lastActivity) : '—'} detail="Activities and completed dates" />
-        </div>
+        <StatCard label="Last activity" value={lastActivity ? formatDay(lastActivity) : '—'} detail="Activities and completed dates" />
       </div>
 
-      <div className="no-scrollbar -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 max-[359px]:-mx-3 max-[359px]:px-3 md:mx-0 md:flex-wrap md:px-0">
-        <Button onClick={() => quickAdd({ kind: 'stage', connection })}>
-          <Shuffle className="h-4 w-4" /> Change stage
-        </Button>
-        <Button variant="secondary" onClick={() => quickAdd({ kind: 'date', connectionId: connection.id })}>
-          <CalendarPlus className="h-4 w-4" /> Plan date
-        </Button>
-        <Button variant="secondary" onClick={() => quickAdd({ kind: 'expense', connectionId: connection.id })}>
-          <Receipt className="h-4 w-4" /> Log expense
-        </Button>
-        <Button variant="secondary" onClick={() => quickAdd({ kind: 'activity', connectionId: connection.id })}>
-          <MessageSquarePlus className="h-4 w-4" /> Log activity
-        </Button>
-      </div>
-
-      <div role="tablist" aria-label="Profile sections" className="no-scrollbar -mx-4 mb-4 flex gap-1 overflow-x-auto border-b border-stone-200 px-4 max-[359px]:-mx-3 max-[359px]:px-3 md:mx-0 md:px-0">
+      <div role="tablist" aria-label="Profile sections" className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-stone-100 p-1 sm:grid-cols-6">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -348,8 +290,8 @@ export function ConnectionDetailPage() {
             aria-controls="profile-panel"
             onClick={() => setTab(t.id)}
             className={cn(
-              '-mb-px min-h-11 shrink-0 border-b-2 px-3 text-sm font-medium',
-              tab === t.id ? 'border-brand-600 text-brand-800' : 'border-transparent text-stone-500 hover:text-stone-800',
+              'min-h-11 rounded-lg px-1 text-[13px] font-medium wrap-anywhere max-[359px]:text-xs lg:text-sm',
+              tab === t.id ? 'bg-white font-semibold text-brand-800' : 'text-stone-600 hover:text-stone-900',
             )}
           >
             {t.label}
@@ -358,44 +300,10 @@ export function ConnectionDetailPage() {
         ))}
       </div>
 
-      <div id="profile-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+      <div id="profile-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="wrap-anywhere">
         {tab === 'overview' && (
           <div className="grid gap-3 lg:grid-cols-2">
-            <Card>
-              <CardTitle>Next date</CardTitle>
-              {nextDate ? (
-                <button className="w-full text-left" onClick={() => quickAdd({ kind: 'date', date: nextDate })}>
-                  <p className="font-medium">{nextDate.venue ?? 'Date'}</p>
-                  <p className="text-sm text-stone-500">{formatDateTime(nextDate.starts_at, tz)}</p>
-                  {nextDate.planned_cost !== null && <p className="text-xs text-stone-500">Planned ~{money(toMinor(nextDate.planned_cost))} (estimate)</p>}
-                </button>
-              ) : (
-                <p className="text-sm text-stone-500">None planned.</p>
-              )}
-            </Card>
-            <Card>
-              <CardTitle>Most recent interaction</CardTitle>
-              {latestInteraction ? (
-                <>
-                  <p className="text-sm font-medium">{latestInteraction.label}</p>
-                  <p className="text-xs text-stone-500">{formatDateTime(latestInteraction.at, tz)}</p>
-                </>
-              ) : (
-                <p className="text-sm text-stone-500">No interactions logged yet.</p>
-              )}
-            </Card>
-            <Card>
-              <CardTitle aside={<button className="min-h-9 text-xs font-medium text-brand-700" onClick={() => setTab('tasks')}>All tasks ›</button>}>Upcoming tasks</CardTitle>
-              {openTasks.length === 0 ? (
-                <p className="text-sm text-stone-500">No open tasks.</p>
-              ) : (
-                <ul className="-mx-3 divide-y divide-stone-100">
-                  {openTasks.slice(0, 3).map(({ task, bucket }) => (
-                    <TaskRow key={task.id} task={task} bucket={bucket} onError={setError} compact />
-                  ))}
-                </ul>
-              )}
-            </Card>
+            <ProfileOverview profile={profile} onError={setError} onShowTasks={() => setTab('tasks')} />
             <Card>
               <CardTitle aside={<span className="text-xs text-stone-500">Private</span>}>Notes</CardTitle>
               {connection.goals || connection.notes ? (

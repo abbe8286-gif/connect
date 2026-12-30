@@ -1,9 +1,10 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useDataset } from '../data/DataProvider'
 import { monthlySeries, pipelineDistribution, spendingByCategory } from '../lib/analytics'
 import { formatMoney, fromMinor } from '../lib/money'
-import { describeRange, formatMonth } from '../lib/period'
+import { describeRange, formatMonth, isMonthInside } from '../lib/period'
 import type { Dataset } from '../lib/types'
 import { usePrefersReducedMotion } from '../lib/useMediaQuery'
 import { rangeQuery, type useRangeFilter } from './RangePicker'
@@ -23,39 +24,36 @@ function useMoney() {
   return (minor: number) => formatMoney(minor, data.profile.base_currency)
 }
 
-function useMonthlySeries(filter: RangeFilter) {
-  return monthlySeries(filter.context).map((p) => ({
-    month: formatMonth(p.month),
-    'New connections': p.newConnections,
-    'Completed dates': p.completedDates,
-    Spent: fromMinor(p.spentMinor),
-    Budget: p.budgetMinor === null ? null : fromMinor(p.budgetMinor),
-  }))
+interface ActivityTrendProps {
+  filter: RangeFilter
+  title?: string
+  points?: { label: string; newConnections: number; completedDates: number }[]
+  aside?: ReactNode
 }
 
-export function ActivityTrendCard({ filter, title = 'Activity by month' }: { filter: RangeFilter; title?: string }) {
-  const series = useMonthlySeries(filter)
+export function ActivityTrendCard({ filter, title = 'Activity by month', points, aside }: ActivityTrendProps) {
+  const series = points ?? monthlySeries(filter.context).map((p) => ({ ...p, label: formatMonth(p.month) }))
   const animate = !usePrefersReducedMotion()
   return (
     <Card>
-      <CardTitle aside={<span className="text-xs text-stone-500">{describeRange(filter.range)}</span>}>{title}</CardTitle>
-      {series.length === 0 ? (
-        <p className="text-sm text-stone-500">No activity in this range.</p>
+      <CardTitle aside={aside ?? <span className="text-xs text-stone-500">{describeRange(filter.range)}</span>}>{title}</CardTitle>
+      {!series.some((p) => p.newConnections || p.completedDates) ? (
+        <p className="text-sm text-stone-500">No new connections or completed dates in this range.</p>
       ) : (
         <div
           className="h-56"
           role="img"
-          aria-label={`New connections and completed dates per month: ${series.map((p) => `${p.month} ${p['New connections']} new, ${p['Completed dates']} completed`).join('; ')}`}
+          aria-label={`New connections and completed dates: ${series.map((p) => `${p.label} ${p.newConnections} new, ${p.completedDates} completed`).join('; ')}`}
         >
           <ResponsiveContainer>
-            <BarChart data={series}>
+            <BarChart data={series} maxBarSize={48}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#dee7e5" />
-              <XAxis dataKey="month" fontSize={12} tickLine={false} />
+              <XAxis dataKey="label" fontSize={12} tickLine={false} />
               <YAxis allowDecimals={false} fontSize={12} width={28} tickLine={false} axisLine={false} />
-              <Tooltip />
+              <Tooltip isAnimationActive={animate} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="New connections" fill={CHART_COLORS.primary} radius={[4, 4, 0, 0]} isAnimationActive={animate} />
-              <Bar dataKey="Completed dates" fill={CHART_COLORS.secondary} radius={[4, 4, 0, 0]} isAnimationActive={animate} />
+              <Bar dataKey="newConnections" name="New connections" fill={CHART_COLORS.primary} radius={[4, 4, 0, 0]} isAnimationActive={animate} />
+              <Bar dataKey="completedDates" name="Completed dates" fill={CHART_COLORS.secondary} radius={[4, 4, 0, 0]} isAnimationActive={animate} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -64,18 +62,24 @@ export function ActivityTrendCard({ filter, title = 'Activity by month' }: { fil
   )
 }
 
-export function BudgetVsSpendCard({ filter }: { filter: RangeFilter }) {
-  const { data } = useDataset()
+export function BudgetVsSpendCard({ filter, aside }: { filter: RangeFilter; aside?: ReactNode }) {
+  const { data } = filter.context
   const money = useMoney()
-  const series = useMonthlySeries(filter)
+  // Match the budget report: never compare partial-month spending with a full monthly limit.
+  const budgets = data.budgets.filter((b) => b.connection_id === null && isMonthInside(b.month, filter.range))
+  const series = monthlySeries({ ...filter.context, data: { ...data, budgets, dates: [], connections: [] } }).map((p) => ({
+    month: formatMonth(p.month),
+    Spent: fromMinor(p.spentMinor),
+    Budget: p.budgetMinor === null ? null : fromMinor(p.budgetMinor),
+  }))
   const animate = !usePrefersReducedMotion()
   const tooltip = (value: unknown) => (typeof value === 'number' ? money(Math.round(value * 100)) : String(value))
   const tick = (value: number) => new Intl.NumberFormat(undefined, { notation: 'compact' }).format(value)
   return (
     <Card>
-      <CardTitle aside={<span className="text-xs text-stone-500">{data.profile.base_currency}</span>}>Budget vs. spending</CardTitle>
+      <CardTitle aside={aside ?? <span className="text-xs text-stone-500">{data.profile.base_currency}</span>}>Budget vs. spending</CardTitle>
       {series.length === 0 ? (
-        <p className="text-sm text-stone-500">No spending in this range.</p>
+        <p className="text-sm text-stone-500">No spending or full-month budgets in this range.</p>
       ) : (
         <div
           className="h-56"
@@ -83,17 +87,22 @@ export function BudgetVsSpendCard({ filter }: { filter: RangeFilter }) {
           aria-label={`Spending per month: ${series.map((p) => `${p.month} ${tooltip(p.Spent)}${p.Budget === null ? ', no budget' : ` of ${tooltip(p.Budget)}`}`).join('; ')}`}
         >
           <ResponsiveContainer>
-            <BarChart data={series}>
+            <BarChart data={series} maxBarSize={48}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#dee7e5" />
               <XAxis dataKey="month" fontSize={12} tickLine={false} />
               <YAxis fontSize={12} width={40} tickFormatter={tick} tickLine={false} axisLine={false} />
-              <Tooltip formatter={tooltip} />
+              <Tooltip formatter={tooltip} isAnimationActive={animate} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="Budget" fill={CHART_COLORS.soft} radius={[4, 4, 0, 0]} isAnimationActive={animate} />
+              {budgets.length > 0 && <Bar dataKey="Budget" fill={CHART_COLORS.soft} radius={[4, 4, 0, 0]} isAnimationActive={animate} />}
               <Bar dataKey="Spent" fill={CHART_COLORS.primary} radius={[4, 4, 0, 0]} isAnimationActive={animate} />
             </BarChart>
           </ResponsiveContainer>
         </div>
+      )}
+      {series.length > 0 && (
+        <p className="mt-2 text-xs text-stone-500">
+          {data.profile.base_currency} · {budgets.length ? 'Overall budgets shown for whole months in range.' : 'No overall budget covers a whole month in range.'}
+        </p>
       )}
     </Card>
   )

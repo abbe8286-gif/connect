@@ -8,11 +8,11 @@
   --color-brand-200: #bcdad4;
   --color-brand-500: #4a948d;
   --color-brand-600: #337c76; /* brand-primary */
-  --color-brand-700: #286660;
+  --color-brand-700: #236b63;
   --color-brand-800: #174e4a; /* brand-dark */
   --color-brand-900: #113b38;
 
-  --color-stone-50: #f5f7f7; /* canvas */
+  --color-stone-50: #f5f8f6; /* canvas */
   --color-stone-100: #ebf0ef;
   --color-stone-200: #dee7e5; /* border */
   --color-stone-300: #c5d1cf;
@@ -35,6 +35,13 @@
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
+    scroll-padding-block: 4rem 5rem;
+  }
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+  button:enabled {
+    cursor: pointer;
   }
   body {
     @apply bg-stone-50 text-stone-900 antialiased;
